@@ -125,9 +125,14 @@ jobs:
           marker=$(jq -cn --arg cycle "$CYCLE" --arg finding "$FINDING" --argjson issue "$ISSUE" --argjson alert "$alert" \
             '{v:1, cycle:$cycle, finding:$finding, issue:$issue, route:"autofix", alerts:[$alert],
               stack:{root:"main", position:1, of:1, base:"main"}}')
-          # shellcheck disable=SC2016 # the backticks are Markdown, not command substitution
-          printf 'Copilot Autofix for code scanning alert #%s (`%s` in `%s`).\n\nFixes #%s\n\n<!-- aw-factory %s -->\n' \
-            "$alert" "$rule" "$path" "$ISSUE" "$marker" > "$RUNNER_TEMP/pr.md"
+          # Autofix's own explanation goes in the PR body. It's written to the file
+          # straight from the API, never through the shell.
+          {
+            # shellcheck disable=SC2016 # the backticks are Markdown, not command substitution
+            printf 'Copilot Autofix for code scanning alert #%s (`%s` in `%s`).\n\n' "$alert" "$rule" "$path"
+            gh api "repos/$GH_REPO/code-scanning/alerts/$alert/autofix" --jq '.description // ""'
+            printf '\nFixes #%s\n\n<!-- aw-factory %s -->\n' "$ISSUE" "$marker"
+          } > "$RUNNER_TEMP/pr.md"
           gh label create "aw-cycle:$CYCLE" --color ededed --description "Security factory cycle $CYCLE" --force
           url=$(gh pr create --base main --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/pr.md" \
             --label aw-demo --label "aw-cycle:$CYCLE" --label aw-route:autofix)
@@ -169,22 +174,29 @@ jobs:
           instructions="Upgrade $package to $patched or later so that $manifest no longer resolves a vulnerable version. This closes Dependabot alerts $ALERTS. Change only package.json and package-lock.json. Run npm install --package-lock-only --ignore-scripts to update the lockfile. Don't change application code or tests. Put \"Fixes #$ISSUE\" in the pull request description."
 
           if jq -e 'any(.assignees[]; test("copilot"; "i"))' <<< "$pick" > /dev/null; then
+            # An earlier run assigned Copilot, after this issue was created.
+            since=$(gh issue view "$ISSUE" --json createdAt --jq .createdAt)
             echo "::notice::Alert #$number is already assigned to Copilot."
           else
+            since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
             echo "Assigning Copilot to Dependabot alert #$number ($package -> $patched)"
             jq -n --arg i "$instructions" '{assignees: ["copilot-swe-agent[bot]"], agent_assignment: {custom_instructions: $i}}' \
               | gh api -X PATCH "repos/$GH_REPO/dependabot/alerts/$number" --input - > /dev/null \
               || fail "Couldn't assign Copilot to Dependabot alert #$number. Is the Copilot cloud agent enabled for this repository?"
           fi
 
-          # The agent opens a draft PR on a copilot/* branch within a minute or two.
-          since=$(gh issue view "$ISSUE" --json createdAt --jq .createdAt)
+          # The agent opens a draft PR on a copilot/* branch within a few minutes. The PR's
+          # author is the user who owns FACTORY_TOKEN, not Copilot, so match on the branch,
+          # the Copilot assignee, and the time instead. Skip PRs already linked to an issue.
           pr=""
           for _ in $(seq 1 18); do
-            pr=$(gh api "repos/$GH_REPO/pulls?state=open&per_page=100" --jq "[.[]
-              | select(.head.ref | startswith(\"copilot/\"))
-              | select(.user.login == \"Copilot\" or .user.login == \"copilot-swe-agent[bot]\")
-              | select(.created_at >= \"$since\")] | sort_by(.created_at) | .[0].number // empty")
+            pr=$(gh api --paginate "repos/$GH_REPO/pulls?state=open&per_page=100" --jq '.[]' \
+              | jq -rs --arg since "$since" '[.[]
+                  | select(.head.ref | startswith("copilot/"))
+                  | select(any(.assignees[]?; .login | test("copilot"; "i")))
+                  | select(.created_at >= $since)
+                  | select(any(.labels[]?; .name == "aw-demo") | not)]
+                | sort_by(.created_at) | .[0].number // empty')
             [ -n "$pr" ] && break
             sleep 10
           done

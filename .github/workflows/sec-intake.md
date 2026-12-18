@@ -113,15 +113,20 @@ jobs:
           CYCLE: c${{ github.run_number }}
         run: |
           set -euo pipefail
-          gh issue list -R "$GITHUB_REPOSITORY" --label "aw-cycle:$CYCLE" --label aw-demo --state open -L 50 \
-            --json number --jq '.[].number' | while read -r number; do
-            gh issue view "$number" -R "$GITHUB_REPOSITORY" --json body --jq '.body // ""' > /tmp/body.md
-            if grep -q '<!-- aw-factory ' /tmp/body.md; then echo "#$number already stamped"; continue; fi
+          # Safe to rerun: each step checks its own result, so a partial earlier
+          # run is finished instead of skipped.
+          for number in $(gh issue list -R "$GITHUB_REPOSITORY" --label "aw-cycle:$CYCLE" --label aw-demo --state open -L 50 \
+              --json number --jq '.[].number'); do
+            gh issue view "$number" -R "$GITHUB_REPOSITORY" --json body,labels > /tmp/issue.json
+            jq -r '.body // ""' /tmp/issue.json > /tmp/body.md
             sed -i -E '/^(Finding|Route|Alerts):/ s/\(at\)/@/g' /tmp/body.md
             finding=$(grep -oP '^Finding:\s*\K\S+' /tmp/body.md | head -n1 || true)
             route=$(grep -oP '^Route:\s*\K\S+' /tmp/body.md | head -n1 || true)
             alerts=$(grep -oP '^Alerts:\s*\K.*' /tmp/body.md | head -n1 | grep -oE '[0-9]+' | jq -sc . || true)
-            if [ -n "$finding" ]; then
+
+            if grep -q '<!-- aw-factory ' /tmp/body.md; then
+              echo "#$number already has a marker"
+            elif [ -n "$finding" ]; then
               marker=$(jq -cn --arg cycle "$CYCLE" --arg finding "$finding" --argjson issue "$number" \
                 --arg route "$route" --argjson alerts "${alerts:-[]}" \
                 '{v:1, cycle:$cycle, finding:$finding, issue:$issue, route:$route, alerts:$alerts, stack:null}')
@@ -129,11 +134,20 @@ jobs:
               gh issue edit "$number" -R "$GITHUB_REPOSITORY" --body-file /tmp/body.md
               echo "Stamped #$number: $marker"
             fi
+
             case "$route" in
               autofix|copilot) gh issue edit "$number" -R "$GITHUB_REPOSITORY" --add-label "aw-route:$route" ;;
             esac
-            gh workflow run sec-fix.yml -R "$GITHUB_REPOSITORY" -f issue_number="$number" -f cycle="$CYCLE"
-            echo "Started Security Fix #$number"
+
+            # Fix runs are serialized per issue and skip issues that have a PR,
+            # so starting one again is harmless.
+            if jq -e '[.labels[].name] | index("aw:queued")' /tmp/issue.json > /dev/null \
+               && ! grep -qE '^PR: #[0-9]+' /tmp/body.md; then
+              gh workflow run sec-fix.yml -R "$GITHUB_REPOSITORY" -f issue_number="$number" -f cycle="$CYCLE"
+              echo "Started Security Fix #$number"
+            else
+              echo "#$number isn't queued or already has a PR; no Fix run started"
+            fi
           done
 
 safe-outputs:

@@ -176,8 +176,10 @@ and are read at run time, so a change takes effect on the next run.
 - **Autofix isn't available for every alert.** If GitHub can't generate a
   fix, the issue is marked blocked.
 - **The Copilot PR link is a best guess.** Copilot picks its own branch name
-  and rewrites the PR description. Fix links the oldest open Copilot PR
-  created after the issue. Intake keeps at most one Dependabot issue open at a
+  and rewrites the PR description. The PR is authored by you (the
+  `FACTORY_TOKEN` owner), not Copilot; Copilot is an assignee. Fix links the
+  oldest open PR on a `copilot/` branch with a Copilot assignee, created after
+  the assignment and not yet labeled `aw-demo`. Intake keeps at most one Dependabot issue open at a
   time so this match stays unambiguous.
 - **Alerts don't trigger workflows.** GitHub has no workflow event for a new
   alert, so intake runs on a schedule or by hand.

@@ -96,14 +96,18 @@ a PR does nothing.
 ## Branches
 
 - Autofix PRs: `secfix/<cycle>-i<issue>-cs<alert>`.
-- Copilot PRs: `copilot/…`, named by Copilot.
+- Copilot PRs: `copilot/…`, named by Copilot. The PR's author is the user who
+  assigned Copilot to the alert (the `FACTORY_TOKEN` owner), not Copilot.
+  Copilot appears as an assignee. Fix identifies the PR by a `copilot/` head,
+  a Copilot assignee, a creation time after the assignment, and no `aw-demo`
+  label yet. It takes the oldest match.
 
 ## PR size
 
 The `PR size` check fails a factory PR whose additions plus deletions exceed
 `lineBudget` (400) in `.github/aw-factory.json`. Files named
 `package-lock.json` don't count. It runs only for heads `secfix/*` or
-`copilot/*`, or PRs opened by Copilot. On other PRs the job is skipped, which
+`copilot/*`; author doesn't matter. On other PRs the job is skipped, which
 GitHub shows as a neutral check, not a failure.
 
 ## Cost caps

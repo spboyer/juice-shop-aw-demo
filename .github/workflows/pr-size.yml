@@ -3,8 +3,9 @@ name: PR size
 # Fails a factory PR that changes more lines (additions + deletions) than
 # lineBudget in .github/aw-factory.json on the base branch. package-lock.json
 # isn't counted: a one-line dependency bump can rewrite hundreds of lockfile lines.
-# Runs only on factory PRs (secfix/* or copilot/* branches, or opened by
-# Copilot). For other PRs the job is skipped, which GitHub reports as a
+# Runs only on factory PRs, identified by branch (secfix/* or copilot/*), not by
+# author: a Copilot PR started from an alert is authored by the assigning user.
+# For other PRs the job is skipped, which GitHub reports as a
 # neutral, non-failing check. It reads PR metadata only and never checks out code.
 
 on:
@@ -18,9 +19,7 @@ permissions:
 jobs:
   size:
     name: PR size
-    if: >-
-      startsWith(github.head_ref, 'secfix/') || startsWith(github.head_ref, 'copilot/') ||
-      github.event.pull_request.user.login == 'Copilot' || github.event.pull_request.user.login == 'copilot-swe-agent[bot]'
+    if: startsWith(github.head_ref, 'secfix/') || startsWith(github.head_ref, 'copilot/')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
