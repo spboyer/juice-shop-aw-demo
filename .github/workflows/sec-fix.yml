@@ -1,0 +1,249 @@
+name: "Security Factory: Fix"
+run-name: "Security Fix #${{ inputs.issue_number }}"
+
+# Started by Security Factory: Intake (one run per new issue) or by hand.
+# One factory issue in, one fix PR out. Re-running for the same issue is safe:
+# an issue that already has a PR: line, or an autofix branch with a PR, is skipped.
+on:
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: Factory issue number
+        required: true
+        type: number
+      cycle:
+        description: Cycle id such as c12. Defaults to the issue's aw-cycle label.
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sec-fix-${{ inputs.issue_number }}
+  cancel-in-progress: false
+
+jobs:
+  fix:
+    name: Fix issue
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # GITHUB_TOKEN can't request Autofix, assign Copilot, or open PRs that run CI.
+      GH_TOKEN: ${{ secrets.FACTORY_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      ISSUE: ${{ inputs.issue_number }}
+      CYCLE_INPUT: ${{ inputs.cycle }}
+      REASON_FILE: /tmp/sec-fix-reason.txt
+    steps:
+      - name: Read the issue
+        id: issue
+        run: |
+          set -euo pipefail
+          fail() { echo "$1" > "$REASON_FILE"; echo "::error::$1"; exit 1; }
+          if [ -z "$GH_TOKEN" ]; then echo "::error::The FACTORY_TOKEN secret is not set."; exit 1; fi
+
+          gh issue view "$ISSUE" --json state,body,labels > "$RUNNER_TEMP/issue.json"
+          # gh-aw rewrites "a@b" to "a(at)b" in agent output; undo it on the key lines.
+          jq -r '.body // ""' "$RUNNER_TEMP/issue.json" \
+            | sed -E '/^(Finding|Route|Alerts):/ s/\(at\)/@/g' > "$RUNNER_TEMP/body.md"
+          body="$RUNNER_TEMP/body.md"
+          state=$(jq -r .state "$RUNNER_TEMP/issue.json")
+          finding=$(grep -oP '^Finding:\s*\K\S+' "$body" | head -n1 || true)
+          route=$(grep -oP '^Route:\s*\K\S+' "$body" | head -n1 || true)
+          alerts=$(grep -oP '^Alerts:\s*\K.*' "$body" | head -n1 | grep -oE '[0-9]+' | paste -sd, - || true)
+          pr=$(grep -oP '^PR: #\K[0-9]+' "$body" | head -n1 || true)
+          cycle="${CYCLE_INPUT:-$(jq -r '[.labels[].name | select(startswith("aw-cycle:")) | ltrimstr("aw-cycle:")][0] // "manual"' "$RUNNER_TEMP/issue.json")}"
+
+          if [ "$state" != "OPEN" ]; then echo "::notice::Issue #$ISSUE is closed. Nothing to do."; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ -n "$pr" ]; then echo "::notice::Issue #$ISSUE already has PR #$pr. Nothing to do."; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          [ -n "$finding" ] || fail "The issue body has no \`Finding:\` line."
+          case "$route" in
+            autofix) [[ "$finding" == cs:* ]] || fail "\`Route: autofix\` needs a \`cs:\` finding, got \`$finding\`." ;;
+            copilot) [[ "$finding" == dep:* ]] || fail "\`Route: copilot\` needs a \`dep:\` finding, got \`$finding\`." ;;
+            *) fail "\`Route:\` must be \`autofix\` or \`copilot\`, got \`$route\`." ;;
+          esac
+          [ -n "$alerts" ] || fail "The \`Alerts:\` line has no alert numbers."
+
+          echo "Issue #$ISSUE: finding=$finding route=$route alerts=$alerts cycle=$cycle"
+          {
+            echo "skip=false"
+            echo "finding=$finding"
+            echo "route=$route"
+            echo "alerts=$alerts"
+            echo "cycle=$cycle"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Fix with Copilot Autofix
+        id: autofix
+        if: steps.issue.outputs.skip == 'false' && steps.issue.outputs.route == 'autofix'
+        env:
+          FINDING: ${{ steps.issue.outputs.finding }}
+          CYCLE: ${{ steps.issue.outputs.cycle }}
+        run: |
+          set -euo pipefail
+          fail() { echo "$1" > "$REASON_FILE"; echo "::error::$1"; exit 1; }
+          alert="${FINDING#cs:}"
+          branch="secfix/$CYCLE-i$ISSUE-cs$alert"
+
+          # A rerun after a crash: reuse a PR that already exists, or start the branch over.
+          for ref in $(gh api "repos/$GH_REPO/git/matching-refs/heads/secfix/" --jq ".[].ref | select(contains(\"-i$ISSUE-\"))"); do
+            old="${ref#refs/heads/}"
+            pr=$(gh pr list --head "$old" --state all --json number --jq '.[0].number // empty')
+            if [ -n "$pr" ]; then echo "::notice::Branch $old already has PR #$pr."; echo "pr=$pr" >> "$GITHUB_OUTPUT"; exit 0; fi
+            echo "Deleting $old, which has no PR."
+            gh api -X DELETE "repos/$GH_REPO/git/refs/heads/$old"
+          done
+
+          gh api "repos/$GH_REPO/code-scanning/alerts/$alert" > "$RUNNER_TEMP/alert.json"
+          [ "$(jq -r .state "$RUNNER_TEMP/alert.json")" = "open" ] || fail "Code scanning alert #$alert isn't open."
+          rule=$(jq -r .rule.id "$RUNNER_TEMP/alert.json")
+          path=$(jq -r .most_recent_instance.location.path "$RUNNER_TEMP/alert.json")
+
+          echo "Requesting Copilot Autofix for alert #$alert ($rule in $path)"
+          gh api -X POST "repos/$GH_REPO/code-scanning/alerts/$alert/autofix" > /dev/null \
+            || fail "GitHub refused to generate an Autofix for alert #$alert."
+          status=pending
+          for _ in $(seq 1 18); do
+            status=$(gh api "repos/$GH_REPO/code-scanning/alerts/$alert/autofix" --jq .status)
+            echo "Autofix status: $status"
+            case "$status" in
+              success) break ;;
+              error|outdated) fail "Copilot Autofix returned \`$status\` for alert #$alert." ;;
+            esac
+            sleep 10
+          done
+          [ "$status" = "success" ] || fail "Copilot Autofix was still \`$status\` after 3 minutes."
+
+          main_sha=$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)
+          gh api "repos/$GH_REPO/git/refs" -f ref="refs/heads/$branch" -f sha="$main_sha" > /dev/null
+          title="fix(security): $rule in $path (alert #$alert)"
+          gh api "repos/$GH_REPO/code-scanning/alerts/$alert/autofix/commits" \
+            -f target_ref="refs/heads/$branch" -f message="$title" > /dev/null
+
+          marker=$(jq -cn --arg cycle "$CYCLE" --arg finding "$FINDING" --argjson issue "$ISSUE" --argjson alert "$alert" \
+            '{v:1, cycle:$cycle, finding:$finding, issue:$issue, route:"autofix", alerts:[$alert],
+              stack:{root:"main", position:1, of:1, base:"main"}}')
+          # Autofix's own explanation goes in the PR body. It's written to the file
+          # straight from the API, never through the shell.
+          {
+            # shellcheck disable=SC2016 # the backticks are Markdown, not command substitution
+            printf 'Copilot Autofix for code scanning alert #%s (`%s` in `%s`).\n\n' "$alert" "$rule" "$path"
+            gh api "repos/$GH_REPO/code-scanning/alerts/$alert/autofix" --jq '.description // ""'
+            printf '\nFixes #%s\n\n<!-- aw-factory %s -->\n' "$ISSUE" "$marker"
+          } > "$RUNNER_TEMP/pr.md"
+          gh label create "aw-cycle:$CYCLE" --color ededed --description "Security factory cycle $CYCLE" --force
+          url=$(gh pr create --base main --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/pr.md" \
+            --label aw-demo --label "aw-cycle:$CYCLE" --label aw-route:autofix)
+          pr="${url##*/}"
+          echo "Opened $url"
+
+          auto=$(gh api "repos/$GH_REPO/contents/.github/aw-factory.json" -H "Accept: application/vnd.github.raw" | jq -r '.autoMerge // false')
+          if [ "$auto" = "true" ]; then
+            gh pr merge "$pr" --auto --squash || echo "::warning::Couldn't enable auto-merge on #$pr. Is the factory-gate ruleset set up?"
+          fi
+          echo "pr=$pr" >> "$GITHUB_OUTPUT"
+
+      - name: Assign the Copilot cloud agent
+        id: copilot
+        if: steps.issue.outputs.skip == 'false' && steps.issue.outputs.route == 'copilot'
+        env:
+          ALERTS: ${{ steps.issue.outputs.alerts }}
+          CYCLE: ${{ steps.issue.outputs.cycle }}
+        run: |
+          set -euo pipefail
+          fail() { echo "$1" > "$REASON_FILE"; echo "::error::$1"; exit 1; }
+
+          for n in ${ALERTS//,/ }; do
+            gh api "repos/$GH_REPO/dependabot/alerts/$n" --jq '{number, state,
+              severity: .security_vulnerability.severity,
+              patched: .security_vulnerability.first_patched_version.identifier,
+              package: .dependency.package.name, manifest: .dependency.manifest_path,
+              assignees: [.assignees[]?.login]}'
+          done | jq -s . > "$RUNNER_TEMP/alerts.json"
+          open=$(jq '[.[] | select(.state == "open")]' "$RUNNER_TEMP/alerts.json")
+          [ "$(jq length <<< "$open")" -gt 0 ] || fail "None of the alerts ($ALERTS) are open anymore."
+
+          # Assign Copilot on the most severe alert; the instructions cover the whole group.
+          pick=$(jq -c '{"critical":4,"high":3,"medium":2,"low":1} as $r | max_by($r[.severity])' <<< "$open")
+          number=$(jq -r .number <<< "$pick")
+          package=$(jq -r .package <<< "$pick")
+          manifest=$(jq -r .manifest <<< "$pick")
+          patched=$(jq -r '.[].patched // empty' <<< "$open" | sort -V | tail -n1)
+          instructions="Upgrade $package to $patched or later so that $manifest no longer resolves a vulnerable version. This closes Dependabot alerts $ALERTS. Change only package.json and package-lock.json. Run npm install --package-lock-only --ignore-scripts to update the lockfile. Don't change application code or tests. Put \"Fixes #$ISSUE\" in the pull request description."
+
+          if jq -e 'any(.assignees[]; test("copilot"; "i"))' <<< "$pick" > /dev/null; then
+            # An earlier run assigned Copilot, after this issue was created.
+            since=$(gh issue view "$ISSUE" --json createdAt --jq .createdAt)
+            echo "::notice::Alert #$number is already assigned to Copilot."
+          else
+            since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+            echo "Assigning Copilot to Dependabot alert #$number ($package -> $patched)"
+            jq -n --arg i "$instructions" '{assignees: ["copilot-swe-agent[bot]"], agent_assignment: {custom_instructions: $i}}' \
+              | gh api -X PATCH "repos/$GH_REPO/dependabot/alerts/$number" --input - > /dev/null \
+              || fail "Couldn't assign Copilot to Dependabot alert #$number. Is the Copilot cloud agent enabled for this repository?"
+          fi
+
+          # The agent opens a draft PR on a copilot/* branch within a few minutes. The PR's
+          # author is the user who owns FACTORY_TOKEN, not Copilot, so match on the branch,
+          # the Copilot assignee, and the time instead. Skip PRs already linked to an issue.
+          pr=""
+          for _ in $(seq 1 18); do
+            pr=$(gh api --paginate "repos/$GH_REPO/pulls?state=open&per_page=100" --jq '.[]' \
+              | jq -rs --arg since "$since" '[.[]
+                  | select(.head.ref | startswith("copilot/"))
+                  | select(any(.assignees[]?; .login | test("copilot"; "i")))
+                  | select(.created_at >= $since)
+                  | select(any(.labels[]?; .name == "aw-demo") | not)]
+                | sort_by(.created_at) | .[0].number // empty')
+            [ -n "$pr" ] && break
+            sleep 10
+          done
+          if [ -z "$pr" ]; then
+            gh issue comment "$ISSUE" --body "Copilot was assigned to Dependabot alert #$number but hasn't opened a PR yet. Run **Security Factory: Sync** later to pick it up, or link the PR by adding a \`PR: #<number>\` line to this issue."
+            echo "::warning::No Copilot PR yet for issue #$ISSUE."
+            exit 0
+          fi
+          gh label create "aw-cycle:$CYCLE" --color ededed --description "Security factory cycle $CYCLE" --force
+          gh pr edit "$pr" --add-label aw-demo --add-label "aw-cycle:$CYCLE" --add-label aw-route:copilot
+          echo "Copilot opened PR #$pr"
+          echo "pr=$pr" >> "$GITHUB_OUTPUT"
+
+      - name: Link the PR to the issue
+        if: steps.autofix.outputs.pr != '' || steps.copilot.outputs.pr != ''
+        env:
+          PR: ${{ steps.autofix.outputs.pr || steps.copilot.outputs.pr }}
+          FINDING: ${{ steps.issue.outputs.finding }}
+          ROUTE: ${{ steps.issue.outputs.route }}
+          ALERTS: ${{ steps.issue.outputs.alerts }}
+          CYCLE: ${{ steps.issue.outputs.cycle }}
+        run: |
+          set -euo pipefail
+          gh issue view "$ISSUE" --json body --jq '.body // ""' > "$RUNNER_TEMP/body.md"
+          old=$(grep -oP '<!-- aw-factory \K\{.*\}(?= -->)' "$RUNNER_TEMP/body.md" | tail -n1 || true)
+          if [ -z "$old" ]; then
+            old=$(jq -cn --arg cycle "$CYCLE" --arg finding "$FINDING" --argjson issue "$ISSUE" --arg route "$ROUTE" --arg alerts "$ALERTS" \
+              '{v:1, cycle:$cycle, finding:$finding, issue:$issue, route:$route, alerts:($alerts | split(",") | map(tonumber)), stack:null}')
+          fi
+          marker=$(jq -c --argjson pr "$PR" '. + {pr: $pr}' <<< "$old")
+          grep -v '<!-- aw-factory ' "$RUNNER_TEMP/body.md" > "$RUNNER_TEMP/new.md" || true
+          printf '\nPR: #%s\n\n<!-- aw-factory %s -->\n' "$PR" "$marker" >> "$RUNNER_TEMP/new.md"
+          gh issue edit "$ISSUE" --body-file "$RUNNER_TEMP/new.md" --add-label "aw:pr-opened" --remove-label "aw:queued"
+          echo "Linked PR #$PR to issue #$ISSUE"
+
+          # Copilot PRs start as drafts; Sync enables auto-merge when they're marked ready.
+          # If this run linked one that's already ready, do it here instead.
+          auto=$(gh api "repos/$GH_REPO/contents/.github/aw-factory.json" -H "Accept: application/vnd.github.raw" | jq -r '.autoMerge // false')
+          if [ "$ROUTE" = "copilot" ] && [ "$auto" = "true" ] && [ "$(gh pr view "$PR" --json isDraft --jq .isDraft)" = "false" ]; then
+            gh pr merge "$PR" --auto --squash || echo "::warning::Couldn't enable auto-merge on #$PR."
+          fi
+
+      - name: Mark the issue blocked
+        if: failure()
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          reason=$(cat "$REASON_FILE" 2>/dev/null || echo "The fix run failed.")
+          gh issue edit "$ISSUE" --add-label "aw:blocked" --remove-label "aw:queued" || true
+          gh issue comment "$ISSUE" --body "Blocked: $reason See [the run]($RUN_URL)." || true
