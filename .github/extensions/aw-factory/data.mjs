@@ -444,7 +444,12 @@ class RepoCollector {
             ...raw,
             jobs,
             annotations: Object.fromEntries(this.annotations),
-            usage: { ...this.usage, collecting: Boolean(this.usagePromise) },
+            usage: {
+                ...this.usage,
+                collecting: Boolean(this.usagePromise),
+                exhausted: Object.entries(this.usage.attempted)
+                    .filter(([id, n]) => n >= USAGE_MAX_ATTEMPTS && !this.usage.records[id]).map(([id]) => Number(id)),
+            },
             now: new Date().toISOString(),
         };
     }

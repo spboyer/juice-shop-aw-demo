@@ -181,6 +181,16 @@ test("intake cost is reported per fixed alert from gh-aw records only", () => {
     assert.equal(cost.perFixedAlert, 3.4);
 });
 
+test("token totals count tokens, not model requests", () => {
+    assert.equal(state().usage.total.tokens, 182_400 + 6_900 + 121_000);
+});
+
+test("an intake run whose gh-aw record never arrives shows as unavailable, not collecting", () => {
+    const { 8800030: _dropped, ...records } = fixture.raw.usage.records;
+    const raw = { ...fixture.raw, usage: { ...fixture.raw.usage, records, exhausted: [8800030] } };
+    assert.equal(state(raw).summary.cost.status, "unavailable");
+});
+
 test("intake policy is read from the gh-aw workflow frontmatter", () => {
     const { intake } = state().policy;
     assert.equal(intake.model, "claude-sonnet-4.5");

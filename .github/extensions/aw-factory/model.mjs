@@ -360,7 +360,8 @@ export function rollupUsage(runs) {
         if (measuredUsage(u)) {
             total.measured += 1;
             total.aic += u.aic ?? 0;
-            total.tokens += sum(Object.values(u.tokens ?? {}).filter((v) => typeof v === "number"));
+            const t = u.tokens ?? {};
+            total.tokens += (t.input ?? 0) + (t.output ?? 0) + (t.cacheRead ?? 0) + (t.cacheWrite ?? 0);
             if (u.model) models.add(u.model);
         } else if (u.state === "no-agent") total.noAgent += 1;
         else if (u.state === "unavailable") total.unavailable += 1;
@@ -580,7 +581,9 @@ function shapeRun(run, ctx) {
         safeOutputs: record?.safeOutputs ?? null,
         approval: run.conclusion === "action_required" || run.status === "action_required",
     };
-    shaped.usage = usageOf(shaped, record, jobsSource?.ok ? jobsSource.value : null, ctx.raw.usage?.status);
+    // A run whose record never arrived after every retry is unavailable, not still collecting.
+    const usageStatus = ctx.raw.usage?.exhausted?.includes(run.databaseId) ? "unavailable" : ctx.raw.usage?.status;
+    shaped.usage = usageOf(shaped, record, jobsSource?.ok ? jobsSource.value : null, usageStatus);
     shaped.andon = andonFor(shaped, jobs, ctx.raw.annotations);
     if (kind === "intake") shaped.outcome = intakeOutcome(shaped);
     return shaped;
