@@ -4,7 +4,7 @@
 // screenshots and customer demos. Requires an authenticated gh CLI with the
 // gh-aw extension. Usage:
 //   node .github/extensions/aw-factory/preview.mjs [--repo owner/repo] [--port 4317]
-//   node .github/extensions/aw-factory/preview.mjs --fixture .github/extensions/aw-factory/tests/fixtures/parallel-stack.mjs
+//   node .github/extensions/aw-factory/preview.mjs --fixture .github/extensions/aw-factory/tests/fixtures/security-cycle.mjs
 // Fixture mode serves labeled synthetic test data for layout review; it never
 // contacts GitHub and the page shows a permanent "Fixture data" notice.
 import { readFile } from "node:fs/promises";

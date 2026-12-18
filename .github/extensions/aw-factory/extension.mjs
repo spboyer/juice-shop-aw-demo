@@ -1,8 +1,7 @@
-// Agentic Workflow Factory canvas: a read-only operations view over the
-// modernization factory (assessment, intake, parallel workers, stacked PRs,
-// CI, review, tokens and AI credits), read live from GitHub and gh-aw.
-// The one write is the confirmed "Reset demo" button, which only dispatches
-// the reset workflow. The same page runs outside the app via preview.mjs.
+// Agentic Workflow Factory canvas: a read-only operations view over the security
+// factory (open code scanning and Dependabot alerts, gh-aw intake, Autofix and
+// Copilot cloud agent fixes, CI and PR-size gates, merges and fixed alerts), read
+// live from GitHub and gh-aw. The same page runs outside the app via preview.mjs.
 import { joinSession, createCanvas } from "@microsoft/copilot-sdk/extension";
 import manifest from "./extension.json" with { type: "json" };
 import { DEFAULT_REPO, collectorFor } from "./data.mjs";
@@ -18,15 +17,16 @@ const actionHandlers = {
             repo,
             fetchedAt: state.fetchedAt,
             overall: state.overall,
+            headline: state.summary.headline,
             cycle: { id: state.cycle.id, start: state.cycle.start },
             now: state.narrative.now.map((n) => n.text),
             next: state.narrative.next,
-            needsAttention: state.narrative.attention.map((n) => n.text),
-            signals: {
-                queueDepth: state.signals.queueDepth,
-                workersBusy: `${state.signals.wip.busy} of ${state.signals.wip.limit}`,
-                prsThisCycle: state.signals.throughput.prs,
-                errors: state.signals.errors.count,
+            needsYou: state.summary.needsYou.entries.map((n) => ({ text: n.text, url: n.url })),
+            alerts: {
+                openCodeScanning: state.alerts.open.codeScanning.total,
+                openDependabot: state.alerts.open.dependabot.total,
+                cycle: state.alerts.cycle.total,
+                fixedThisCycle: state.alerts.cycle.fixed,
             },
             usage: { aic: state.usage.total.aic, tokens: state.usage.total.tokens, measuredRuns: state.usage.total.measured, runs: state.usage.total.runs },
             stations: state.stations.map((s) => ({ id: s.id, status: s.status, wip: s.wip, text: s.statusText })),
