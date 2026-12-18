@@ -1,0 +1,23 @@
+{
+  "lineBudget": 400,
+  "autoMerge": true,
+  "wip": { "autofix": 3, "copilot": 1 },
+  "intake": { "minSeverity": "high", "excludePaths": ["test/", "frontend/", "data/static/"] },
+  "costCaps": { "intake": { "maxAiCredits": 10, "maxDailyAiCredits": 100 } },
+  "canvas": {
+    "wipLimit": 4,
+    "lineBudget": 400,
+    "workflows": {
+      "intake": "Security Factory: Intake",
+      "fix": "Security Factory: Fix",
+      "sync": "Security Factory: Sync",
+      "ci": "Juice Shop CI",
+      "prSize": "PR size"
+    },
+    "labels": {
+      "item": "aw-demo", "queued": "aw:queued", "prOpened": "aw:pr-opened",
+      "blocked": "aw:blocked", "cyclePrefix": "aw-cycle:", "routePrefix": "aw-route:"
+    },
+    "alerts": { "codeScanning": true, "dependabot": true }
+  }
+}
