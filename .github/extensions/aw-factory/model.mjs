@@ -13,6 +13,7 @@ export const DEFAULT_CONFIG = Object.freeze({
         intake: "Security Factory: Intake",
         fix: "Security Factory: Fix",
         sync: "Security Factory: Sync",
+        reset: "Security Factory: Reset",
         agent: "Running Copilot cloud agent",
         ci: ["Juice Shop CI"],
         sizeCheck: "PR size",
@@ -23,6 +24,7 @@ export const DEFAULT_CONFIG = Object.freeze({
     lineBudget: 400,
     autoMerge: true,
     branchPrefixes: ["secfix/", "copilot/"],
+    resetWorkflowFile: "sec-reset.yml",
 });
 
 const AGENTIC_KINDS = ["intake"];
@@ -164,6 +166,7 @@ export function kindOf(run, config = DEFAULT_CONFIG) {
     if (name === w.fix || /^Security Fix #\d+/.test(run.displayTitle ?? "")) return "fix";
     if (name === w.agent) return "agent";
     if (name === w.sync) return "sync";
+    if (name === w.reset) return "reset";
     if (w.ci.includes(name)) return "ci";
     if (name === w.sizeCheck) return "size";
     return null;
@@ -305,13 +308,54 @@ export function deriveCycles(runs, config = DEFAULT_CONFIG) {
     const intakes = runs
         .filter((r) => kindOf(r, config) === "intake")
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const resets = appliedResets(runs, config);
     return intakes.map((run, i) => ({
         id: cycleFromIntakeTitle(run.displayTitle) ?? (Number.isInteger(run.number) ? `c${run.number}` : null),
         start: run.createdAt,
-        end: intakes[i + 1]?.createdAt ?? null,
+        end: [intakes[i + 1]?.createdAt, ...resets.filter((at) => at > run.createdAt)].filter(Boolean).sort()[0] ?? null,
         intakeRunId: run.databaseId,
         intakeUrl: run.url,
     }));
+}
+
+// A reset run whose title says "dry run" only previews; an applied one that succeeded ends a cycle.
+export function isDryRun(run) {
+    return /dry.?run/i.test(run?.displayTitle ?? "");
+}
+
+function appliedResets(runs, config) {
+    return runs.filter((r) => kindOf(r, config) === "reset" && r.status === "completed" && r.conclusion === "success" && !isDryRun(r))
+        .map((r) => r.createdAt).sort();
+}
+
+export function lastAppliedReset(runs, config = DEFAULT_CONFIG) {
+    return appliedResets(runs, config).at(-1) ?? null;
+}
+
+// What a dry-run reset would change: Security Factory: Reset logs one "[dry run] <action>" line each.
+const RESET_ACTION_KINDS = [
+    [/^Cancel /, "runs"],
+    [/^Unassign Copilot /, "alerts"],
+    [/^Close PR #/, "prs"],
+    [/^Delete branch /, "branches"],
+    [/^Close issue #/, "issues"],
+    [/^Relabel issue #/, "archived"],
+    [/^Restore /, "files"],
+];
+// Only timestamped log lines count; the echoed script source also contains "[dry run]".
+const DRY_RUN_LINE = /^\d{4}-\d\d-\d\dT[\d:.]+Z \[dry run\] (.+)$/;
+const ANSI_ESCAPE = /\x1b\[[0-9;]*[A-Za-z]/g;
+
+export function parseResetPlan(log) {
+    const actions = [];
+    for (const line of String(log ?? "").split(/\r?\n/)) {
+        const m = DRY_RUN_LINE.exec(line.replace(ANSI_ESCAPE, "").trimEnd());
+        if (!m) continue;
+        const text = m[1];
+        actions.push({ kind: RESET_ACTION_KINDS.find(([re]) => re.test(text))?.[1] ?? "other", text });
+    }
+    const counts = Object.fromEntries(["runs", "alerts", "prs", "branches", "issues", "archived", "files", "other"].map((k) => [k, actions.filter((a) => a.kind === k).length]));
+    return { actions, counts, nothing: actions.length === 0 };
 }
 
 export function cycleIndexAt(cycles, iso) {
@@ -887,7 +931,7 @@ export function narrativeOf({ intakeRuns, items, config }) {
 }
 
 // One plain-language headline and four figures for a viewer who is not an engineer.
-export function summaryOf({ cycle, items, needs, usage, alerts }) {
+export function summaryOf({ cycle, items, needs, usage, alerts, resetAt }) {
     const label = cycle?.id ? `Cycle ${cycle.id}` : "This cycle";
     const prs = items.filter((i) => i.pr).length;
     const merged = items.filter((i) => i.pr?.state === "MERGED").length;
@@ -898,7 +942,7 @@ export function summaryOf({ cycle, items, needs, usage, alerts }) {
     let headline;
     if (!cycle) {
         const open = alerts.open.codeScanning.total + alerts.open.dependabot.total;
-        headline = `No cycle yet: ${plural(open, "open alert")} waiting for intake.`;
+        headline = `${resetAt ? "Ready for a new cycle" : "No cycle yet"}: ${plural(open, "open alert")} waiting for intake.`;
     } else if (!items.length) headline = `${label}: intake filed no issues yet.`;
     else {
         headline = `${label}: ${plural(triaged, "alert")} triaged into ${plural(items.length, "issue")}`;
@@ -932,7 +976,7 @@ export function summaryOf({ cycle, items, needs, usage, alerts }) {
 
 // The header's one-word state, in priority order. It must never overclaim:
 // "delivered" needs every alert in the cycle fixed.
-export function overallOf({ errors, intakeRuns, items, needs }) {
+export function overallOf({ errors, intakeRuns, items, needs, resetAt }) {
     if (errors.length >= 3) return { overall: "unavailable", overallNote: "Issues, PRs and runs could not be loaded" };
     const working = intakeRuns.some(isActive) || items.some((i) => i.stage === "fixing" || i.stage === "gate");
     const needsNote = needs.length ? ` · ${plural(needs.length, "item")} need${needs.length === 1 ? "s" : ""} you` : "";
@@ -940,7 +984,8 @@ export function overallOf({ errors, intakeRuns, items, needs }) {
     if (needs.length) return { overall: "needs-you", overallNote: `${needs[0].text}${needs.length > 1 ? ` (+${needs.length - 1} more)` : ""}` };
     if (items.some((i) => i.stage === "merged")) return { overall: "rescan", overallNote: "Merged; waiting for code scanning to mark alerts fixed" };
     if (items.length && items.every((i) => i.stage === "fixed")) return { overall: "delivered", overallNote: "Every alert in this cycle is fixed" };
-    return { overall: "idle", overallNote: items.length ? "Nothing running" : "Waiting for the first intake run" };
+    if (items.length) return { overall: "idle", overallNote: "Nothing running" };
+    return { overall: "idle", overallNote: resetAt ? "Reset; waiting for the next intake run" : "Waiting for the first intake run" };
 }
 
 // ---------------------------------------------------------------- policy
@@ -1089,7 +1134,9 @@ export function buildState(raw, options = {}) {
     }
 
     const cycles = deriveCycles(rawRuns, config);
-    const current = cycles.at(-1) ?? null;
+    // An applied reset closes the cycle it ran in: the canvas is idle until the next intake.
+    const resetAt = lastAppliedReset(rawRuns, config);
+    const current = cycles.at(-1) && !(resetAt && resetAt > cycles.at(-1).start) ? cycles.at(-1) : null;
     const inCurrent = (iso) => current && cycleIndexAt(cycles, iso) === cycles.length - 1;
     // An item belongs to the cycle its marker or label names; else the one it was filed in.
     const itemCycle = (issue) => {
@@ -1135,13 +1182,13 @@ export function buildState(raw, options = {}) {
     const stations = buildStations({ alerts, intakeRuns, items, fixerRuns, config });
     const narrative = narrativeOf({ intakeRuns, items, config });
     const errors = [raw.issues, raw.prs, raw.runs].filter((s) => s && !s.ok).map((s) => s.error);
-    const { overall, overallNote } = overallOf({ errors, intakeRuns, items, needs });
+    const { overall, overallNote } = overallOf({ errors, intakeRuns, items, needs, resetAt });
     const itemByIssue = new Map(items.map((i) => [i.number, i]));
     const laneRuns = [...fixerRuns].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     const activeFixers = fixerRuns.filter(isActive);
     const leadTimes = items.map((i) => i.leadTimeMs).filter((v) => v != null);
 
-    const history = cycles.slice(0, -1).map((cycle) => {
+    const history = (current ? cycles.slice(0, -1) : cycles).map((cycle) => {
         const its = rawIssues.filter((i) => (itemCycle(i) ?? cycles[cycleIndexAt(cycles, i.createdAt)]?.id) === cycle.id);
         const linked = prs.filter((p) => its.some((i) => i.number === p.issue));
         return { id: cycle.id, start: cycle.start, end: cycle.end, issues: its.length, prs: linked.length, merged: linked.filter((p) => p.state === "MERGED").length, intakeRunId: cycle.intakeRunId, intakeUrl: cycle.intakeUrl };
@@ -1155,7 +1202,7 @@ export function buildState(raw, options = {}) {
         overall,
         overallNote,
         errors,
-        summary: summaryOf({ cycle: current, items, needs, usage, alerts }),
+        summary: summaryOf({ cycle: current, items, needs, usage, alerts, resetAt }),
         config: {
             wipLimit: config.wipLimit, wip: config.wip, lineBudget: config.lineBudget, autoMerge: config.autoMerge,
             labels: config.labels, workflows: config.workflows,

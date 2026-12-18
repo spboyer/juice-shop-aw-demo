@@ -48,7 +48,11 @@ CI or PR size checks are listed too.
 
 ### Rules the view follows
 
-- **Read only.** No reset, dispatch or merge actions. Refresh only.
+- **Read only, except Reset.** No dispatch or merge actions. **Reset** starts
+  a dry run of *Security Factory: Reset* and shows its plan. Typing `reset`
+  applies it, optionally restarting intake. Reset is off in fixture mode, and
+  the server only accepts it with the per-process token the page holds. After
+  an applied reset the canvas shows the backlog until the next intake run.
 - **The alert is the finish line.** An item is done when its alert reads
   `fixed`, not when its PR merges.
 - **Every panel states its data.** Each panel header shows *Live*, *No data

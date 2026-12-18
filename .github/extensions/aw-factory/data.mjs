@@ -9,8 +9,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
-    alertKey, alertSource, buildRunDetail, buildState, configFromFile, cycleFromLabels, deriveCycles, issueFields,
-    kindOf, lineageFromLogs, mergeConfig, parseMarker, slimLogsRecord,
+    alertKey, alertSource, buildRunDetail, buildState, configFromFile, cycleFromLabels, deriveCycles, isDryRun, issueFields,
+    kindOf, lineageFromLogs, mergeConfig, parseMarker, parseResetPlan, slimLogsRecord,
 } from "./model.mjs";
 
 export const DEFAULT_REPO = "spboyer/juice-shop-aw-demo";
@@ -32,6 +32,10 @@ const JOB_FETCH_LIMIT = 30;
 const ALERT_STATE_LIMIT = 24;
 const COPILOT_PR_LIMIT = 6;
 const COMMENT_CHARS = 400;
+// This API version returns the dispatched run's ID.
+const DISPATCH_API_VERSION = "2026-03-10";
+const RESET_FIND_ATTEMPTS = 5;
+const RESET_FIND_DELAY_MS = 2_000;
 
 // ---------------------------------------------------------------- gh process helpers
 
@@ -64,6 +68,20 @@ function ghText(args, { timeout = GH_TIMEOUT_MS, cwd } = {}) {
 async function ghJson(args, options) {
     const text = await ghText(args, options);
     return JSON.parse(text || "null");
+}
+
+// Job logs carry ANSI colour codes. Newer gh refuses to print them without
+// --allow-escape-sequences, a flag older gh lacks, so add it only when gh asks for it.
+let logsNeedEscapeFlag = false;
+async function ghLog(path) {
+    const args = (allow) => ["api", ...(allow ? ["--allow-escape-sequences"] : []), path];
+    try {
+        return await ghText(args(logsNeedEscapeFlag));
+    } catch (error) {
+        if (logsNeedEscapeFlag || !error.message.includes("--allow-escape-sequences")) throw error;
+        logsNeedEscapeFlag = true;
+        return ghText(args(true));
+    }
 }
 
 async function attempt(label, fn) {
@@ -148,6 +166,7 @@ class RepoCollector {
         this.usage = { status: "idle", at: null, error: null, records: {}, lineage: {}, attempted: {} };
         this.usagePromise = null;
         this.lastUsageAttempt = 0;
+        this.resetPlans = new Map();    // dry-run reset run ID -> plan
         this.loaded = this.loadDisk();
     }
 
@@ -466,6 +485,76 @@ class RepoCollector {
         const hit = this.jobs.get(run.databaseId);
         await this.ensureAnnotations((hit?.value ?? []).filter((j) => j.conclusion === "failure" || j.conclusion === "timed_out"));
         return buildRunDetail(this.snapshot(raw), run.databaseId);
+    }
+
+    // The only write the canvas performs: dispatch the reset workflow, which does
+    // the actual work on GitHub and records every change in its run summary.
+    // A dry run (the preview) changes nothing; the applied reset must follow a
+    // completed, successful dry run (checked by the server).
+    async dispatchReset({ dryRun, restartIntake }) {
+        const config = (await this.repoConfig()).value;
+        const ref = (await ghText(["api", `repos/${this.repo}`, "--jq", ".default_branch"])).trim();
+        const since = Date.now();
+        const text = await ghText(["api", "-X", "POST", "-H", `X-GitHub-Api-Version: ${DISPATCH_API_VERSION}`,
+            `repos/${this.repo}/actions/workflows/${config.resetWorkflowFile}/dispatches`,
+            "-f", `ref=${ref}`, "-f", `inputs[dry_run]=${dryRun ? "true" : "false"}`,
+            "-f", `inputs[restart_intake]=${!dryRun && restartIntake ? "true" : "false"}`]);
+        this.core = null;
+        let runId = null;
+        try { runId = JSON.parse(text || "null")?.workflow_run_id ?? null; } catch { runId = null; }
+        if (!runId) runId = await this.findDispatchedReset(config, dryRun, since);
+        return { runId, url: runId ? `https://github.com/${this.repo}/actions/runs/${runId}` : null };
+    }
+
+    // Older API versions return 204 without a run ID: find the run we just created.
+    async findDispatchedReset(config, dryRun, since) {
+        for (let attempt = 0; attempt < RESET_FIND_ATTEMPTS; attempt++) {
+            await new Promise((resolve) => setTimeout(resolve, RESET_FIND_DELAY_MS));
+            const runs = await ghJson(["run", "list", "-R", this.repo, "--workflow", config.resetWorkflowFile, "-L", "5",
+                "--json", "databaseId,displayTitle,createdAt"]);
+            const match = (runs ?? []).find((r) => Date.parse(r.createdAt) >= since - 10_000 && isDryRun(r) === dryRun);
+            if (match) return match.databaseId;
+        }
+        return null;
+    }
+
+    // A run of the reset workflow, shaped for the dialog. Rejects other workflows' runs.
+    async resetRun(runId) {
+        const config = (await this.repoConfig()).value;
+        const run = await ghJson(["api", `repos/${this.repo}/actions/runs/${runId}`]);
+        if (run?.path && !run.path.endsWith(`/${config.resetWorkflowFile}`)) throw new Error(`Run ${runId} is not a ${config.workflows.reset} run`);
+        return {
+            runId: run.id, url: run.html_url, title: run.display_title, status: run.status, conclusion: run.conclusion,
+            dryRun: isDryRun({ displayTitle: run.display_title }), createdAt: run.created_at, updatedAt: run.updated_at,
+        };
+    }
+
+    // Status of an applied reset. Once it completes, the next state read starts
+    // fresh so the new cycle shows without waiting for the cache to expire.
+    async resetStatus(runId) {
+        const shaped = await this.resetRun(runId);
+        if (shaped.status === "completed") this.core = null;
+        return shaped;
+    }
+
+    // Status of a dry-run reset and, once it completes, the plan it logged.
+    async resetPreview(runId) {
+        const shaped = await this.resetRun(runId);
+        if (shaped.status !== "completed") return { ...shaped, plan: null };
+        if (shaped.conclusion !== "success") return { ...shaped, plan: null, error: `The dry run ${shaped.conclusion}` };
+        const cached = this.resetPlans.get(shaped.runId);
+        if (cached) return { ...shaped, plan: cached };
+        let logs;
+        try {
+            const jobs = await ghJson(["api", `repos/${this.repo}/actions/runs/${shaped.runId}/jobs`]);
+            logs = await Promise.all((jobs?.jobs ?? []).map((j) => ghLog(`repos/${this.repo}/actions/jobs/${j.id}/logs`)));
+        } catch (error) {
+            // The run finished but its plan is unreadable for now: report that, keep polling.
+            return { ...shaped, plan: null, planError: `Could not read the dry run's log: ${error.message}` };
+        }
+        const plan = parseResetPlan(logs.join("\n"));
+        this.resetPlans.set(shaped.runId, plan);
+        return { ...shaped, plan };
     }
 }
 

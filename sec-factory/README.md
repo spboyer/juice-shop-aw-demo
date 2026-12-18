@@ -152,6 +152,35 @@ If nothing qualifies, intake opens no issues and the run ends with a no-op.
   cause, remove `aw:blocked`, add `aw:queued`, and run **Security Factory:
   Sync** to try again.
 
+## Reset and run again
+
+**Security Factory: Reset** returns the demo to its starting point. Run it
+from the canvas **Reset** button, or from the Actions tab with `dry_run` off.
+A dry run, the default, lists every change in the run summary and changes
+nothing.
+
+An applied reset:
+
+1. Cancels running Intake, Fix and Sync runs.
+2. Takes Copilot off the Dependabot alerts the factory assigned. Fix skips the
+   assignment when Copilot is already assigned, so a stale one would stall the
+   next cycle.
+3. Closes factory PRs and deletes their `secfix/*` and `copilot/*` branches.
+4. Closes factory issues and relabels them `aw-demo-archived`. Intake and the
+   canvas ignore archived issues, so their findings are free again.
+5. Opens a PR labeled `aw-reset` that puts the app code back to the
+   `juice-shop-baseline` tag. `.github/`, `sec-factory/` and the repo docs
+   stay. The PR passes the same gate and auto-merges.
+
+When the code is back on `main`, CodeQL rescans it and the fixed code scanning
+alerts reopen. Dependabot reopens alerts when the restored lockfile brings a
+vulnerable version back (unverified: not yet observed in this repo).
+
+With `restart_intake` on, the reset waits up to 15 minutes for the PR to
+merge, up to 15 minutes for CodeQL to analyze the merge commit, then 60
+seconds, and then starts Intake. A new cycle begins. The canvas shows the
+backlog from the reset until that intake run.
+
 ## Configure
 
 All settings live in [`.github/aw-factory.json`](../.github/aw-factory.json)
