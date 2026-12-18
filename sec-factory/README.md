@@ -160,7 +160,7 @@ and are read at run time, so a change takes effect on the next run.
 | Setting | Default | Effect |
 |---|---|---|
 | `wip.autofix` | `3` | Code scanning issues per cycle |
-| `wip.copilot` | `1` | Dependabot issues per cycle. Intake adds none while one is still open. |
+| `wip.copilot` | `1` | Dependabot issues per cycle. Intake adds none while one is still open and not blocked. |
 | `intake.minSeverity` | `high` | Lowest code scanning severity intake considers |
 | `intake.excludePaths` | `test/`, `frontend/`, `data/static/` | Path prefixes intake skips |
 | `lineBudget` | `400` | Most changed lines a factory PR may have. `package-lock.json` doesn't count. |
@@ -190,3 +190,12 @@ and are read at run time, so a change takes effect on the next run.
   repair it on the `Finding:`, `Route:`, and `Alerts:` lines.
 - **Dependabot groups use the root manifest only.** Alerts without a fixed
   version, and alerts in `frontend/`, are skipped.
+- **Dependabot groups are one version bump.** Intake lists only direct
+  dependencies whose fix keeps the major version declared in `package.json`.
+  A transitive package (lodash 2.4.2 comes in through `sanitize-html`) or a
+  major upgrade (`jsonwebtoken` 0.4.0 to 9) needs its parent or the app
+  changed, and Juice Shop pins some of these on purpose for its challenges.
+  On the first cycle, the Copilot cloud agent declined such a lodash upgrade
+  and asked for a decision instead.
+- **A blocked issue frees its slot.** An `aw:blocked` issue has no change in
+  flight, so it doesn't count toward `wip.copilot` or hold its file.
