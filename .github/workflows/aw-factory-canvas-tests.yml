@@ -1,0 +1,40 @@
+name: AW Factory canvas tests
+
+# Unit tests for the Agentic Workflow Factory canvas extension.
+
+on:
+  pull_request:
+    paths:
+      - .github/extensions/aw-factory/**
+      - .github/workflows/aw-factory-canvas-tests.yml
+  push:
+    branches: [main]
+    paths:
+      - .github/extensions/aw-factory/**
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Canvas tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/extensions/aw-factory
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: node --test
+        run: |
+          shopt -s nullglob
+          tests=(.github/extensions/aw-factory/tests/*.test.mjs)
+          if [ ${#tests[@]} -eq 0 ]; then
+            echo "::notice::No canvas tests found under .github/extensions/aw-factory/tests/."
+            exit 0
+          fi
+          node --test ".github/extensions/aw-factory/tests/*.test.mjs"

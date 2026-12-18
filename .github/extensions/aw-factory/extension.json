@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "initialization": "module",
+  "canvases": [
+    {
+      "id": "aw-factory",
+      "displayName": "Agentic Workflow Factory",
+      "description": "Operations view of the agentic modernization factory: assessment findings, intake, parallel worker lanes with live steps, stacked PRs against the line budget, CI and review, with per-run models, tokens and AI credits from gh-aw. Read live from GitHub. Read-only except a confirmed Reset demo button that dispatches the AW Demo: Reset workflow.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "repo": { "type": "string", "pattern": "^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$", "description": "owner/repo to display. Defaults to spboyer/nuget-gallery-aw-demo." }
+        },
+        "additionalProperties": false
+      },
+      "actions": [
+        {
+          "name": "refresh",
+          "description": "Re-read GitHub now and return the overall status, current cycle, what is happening now and next, items needing attention, golden signals, station status, AI-credit totals and any data errors."
+        }
+      ]
+    }
+  ]
+}

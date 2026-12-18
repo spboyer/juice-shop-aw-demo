@@ -1,0 +1,1501 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agentic Workflow Factory</title>
+<style>
+  :root {
+    --fb-bg: #ffffff; --fb-fg: #1f2328; --fb-muted: #59636e; --fb-border: #d1d9e0; --fb-surface: #f6f8fa;
+    --fb-focus: #0969da; --fb-green: #1a7f37; --fb-red: #d1242f; --fb-amber: #9a6700; --fb-blue: #0969da;
+    --fb-purple: #8250df; --fb-teal: #0f766e;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --fb-bg: #0d1117; --fb-fg: #e6edf3; --fb-muted: #9ea7b3; --fb-border: #3d444d; --fb-surface: #151b23;
+      --fb-focus: #4493f8; --fb-green: #3fb950; --fb-red: #f85149; --fb-amber: #d29922; --fb-blue: #4493f8;
+      --fb-purple: #ab7df8; --fb-teal: #2dd4bf;
+    }
+  }
+  :root[data-theme="dark"] {
+    --fb-bg: #0d1117; --fb-fg: #e6edf3; --fb-muted: #9ea7b3; --fb-border: #3d444d; --fb-surface: #151b23;
+    --fb-focus: #4493f8; --fb-green: #3fb950; --fb-red: #f85149; --fb-amber: #d29922; --fb-blue: #4493f8;
+    --fb-purple: #ab7df8; --fb-teal: #2dd4bf; color-scheme: dark;
+  }
+  :root[data-theme="light"] { color-scheme: light; }
+  :root {
+    --bg: var(--background-color-default, var(--fb-bg));
+    --fg: var(--text-color-default, var(--fb-fg));
+    --muted: var(--text-color-muted, var(--fb-muted));
+    --border: var(--border-color-default, var(--fb-border));
+    --surface: var(--background-color-muted, var(--fb-surface));
+    --focus: var(--color-focus-outline, var(--fb-focus));
+    --green: var(--true-color-green, var(--fb-green));
+    --red: var(--true-color-red, var(--fb-red));
+    --amber: var(--true-color-yellow, var(--fb-amber));
+    --blue: var(--true-color-blue, var(--fb-blue));
+    --purple: var(--true-color-purple, var(--fb-purple));
+    --teal: var(--fb-teal);
+    --gray: var(--muted);
+    --mono: var(--font-mono, ui-monospace, "Cascadia Mono", Consolas, monospace);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); }
+  body { font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif); font-size: 13px; line-height: 18px; }
+  a { color: var(--blue); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .num { font-variant-numeric: tabular-nums; }
+  .muted { color: var(--muted); }
+  .small { font-size: 12px; }
+  .xs { font-size: 11px; line-height: 15px; }
+  .mono { font-family: var(--mono); font-size: 12px; }
+  .nowrap { white-space: nowrap; }
+  .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .clamp2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  button { font: inherit; font-size: 12px; padding: 4px 12px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--fg); cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  button:disabled { opacity: .6; cursor: progress; }
+  button.danger { color: var(--red); border-color: color-mix(in srgb, var(--red) 45%, var(--border)); }
+  .t-green { --tone: var(--green); } .t-red { --tone: var(--red); } .t-amber { --tone: var(--amber); }
+  .t-blue { --tone: var(--blue); } .t-purple { --tone: var(--purple); } .t-gray { --tone: var(--muted); } .t-teal { --tone: var(--teal); }
+  .badge { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-size: 11px; font-weight: 600; line-height: 16px; padding: 0 7px; border-radius: 999px; border: 1px solid var(--tone); color: var(--tone); background: color-mix(in srgb, var(--tone) 8%, var(--bg)); }
+  .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--tone); flex: none; }
+  .badge.live::before { animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .2; } }
+  @media (prefers-reduced-motion: reduce) { .badge.live::before { animation: none; } }
+
+  /* header: one row of title, context and actions; config and notes on a second line.
+     The summary below it scrolls away; the signals, policy and notice stay pinned under it. */
+  header { position: sticky; top: 0; z-index: 6; background: var(--bg); }
+  .kpis { position: sticky; top: var(--head-h, 59px); z-index: 5; background: var(--bg); border-bottom: 1px solid var(--border); }
+  .bar { display: flex; flex-wrap: nowrap; align-items: center; gap: 16px; padding: 10px 20px 2px; }
+  .bar h1 { margin: 0; font-size: 16px; line-height: 22px; font-weight: 600; flex: none; white-space: nowrap; }
+  .bar > #overall, .bar > button { flex: none; white-space: nowrap; }
+  .meta { display: flex; flex-wrap: wrap; gap: 2px 14px; color: var(--muted); font-size: 12px; }
+  .bar .meta { flex-wrap: nowrap; min-width: 0; overflow: hidden; }
+  .bar .meta > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+  .bar .meta > span:first-child { flex-shrink: 0; }
+  .meta2 { flex-wrap: nowrap; padding: 0 20px 7px; min-width: 0; }
+  .meta2 > span { white-space: nowrap; }
+  .meta2 > #overall-note { margin-left: auto; min-width: 0; }
+  .meta b { color: var(--fg); font-weight: 600; }
+  .spacer { flex: 1; }
+  /* executive summary: one plain-language headline and four figures for the current cycle */
+  .summary { border-top: 1px solid var(--border); padding: 10px 20px 12px; display: grid; gap: 8px; }
+  .sum-head { margin: 0; font-size: 15px; line-height: 21px; font-weight: 600; }
+  .sum-figs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.6fr) minmax(0, 1fr); border: 1px solid var(--border); border-radius: 8px; }
+  .fig { padding: 7px 12px 8px; border-right: 1px solid var(--border); min-width: 0; }
+  .fig:last-child { border-right: 0; }
+  .fig .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; font-weight: 600; }
+  .fig .v { font-size: 20px; line-height: 26px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .fig .v small { font-size: 12px; font-weight: 500; color: var(--muted); margin-right: 8px; }
+  .fig .v .none { font-size: 16px; color: var(--muted); }
+  /* no clamp: every entry, and so every drawer link, stays visible; the summary scrolls away, so it may grow */
+  .fig .s { font-size: 12px; color: var(--muted); line-height: 16px; min-height: 32px; overflow-wrap: anywhere; }
+  .fig .s .dot { padding: 0 5px; }
+  .fig .s a.att { color: var(--red); }
+  @media (max-width: 1000px) {
+    .sum-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .fig:nth-child(2) { border-right: 0; }
+    .fig:nth-child(-n+2) { border-bottom: 1px solid var(--border); }
+  }
+  .signals { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0; border-top: 1px solid var(--border); }
+  .signal { padding: 8px 14px 9px; border-right: 1px solid var(--border); cursor: default; }
+  .signal:last-child { border-right: 0; }
+  .signal .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; font-weight: 600; }
+  .signal .v { font-size: 20px; line-height: 26px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .signal .v small { font-size: 12px; font-weight: 500; color: var(--muted); }
+  .signal .s { font-size: 11px; color: var(--muted); line-height: 15px; height: 30px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .policy { display: grid; grid-template-columns: 1fr 1.25fr 1fr; border-top: 1px solid var(--border); background: var(--surface); }
+  .pol { padding: 5px 14px 6px; border-right: 1px solid var(--border); min-width: 0; }
+  .pol:last-child { border-right: 0; }
+  .pol .k { font-size: 10px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; display: flex; gap: 6px; }
+  .pol .k a { text-transform: none; letter-spacing: 0; font-weight: 400; margin-left: auto; }
+  .pol .v { font-size: 12px; line-height: 16px; height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .notice { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 20px; border-top: 1px solid var(--border); font-size: 12px; overflow: hidden; white-space: nowrap; }
+  .notice .text { overflow: hidden; text-overflow: ellipsis; }
+  .notice.n-error { background: color-mix(in srgb, var(--red) 8%, var(--bg)); color: var(--red); }
+  .notice.n-warn { background: color-mix(in srgb, var(--amber) 9%, var(--bg)); color: var(--amber); }
+  .notice.n-info { color: var(--muted); }
+  .notice.n-fixture { background: color-mix(in srgb, var(--purple) 10%, var(--bg)); color: var(--purple); font-weight: 600; }
+
+  main { padding: 14px 20px 28px; display: grid; gap: 14px; }
+
+  /* now / next / needs attention */
+  .nowbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 38%); gap: 12px; border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; background: var(--surface); min-height: 62px; }
+  .nb-rows { display: grid; gap: 4px; min-width: 0; }
+  .nb-row { display: flex; gap: 10px; align-items: baseline; min-width: 0; white-space: nowrap; }
+  .nb-k { flex: 0 0 44px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .nb-v { overflow: hidden; text-overflow: ellipsis; min-width: 0; font-size: 13px; }
+  .nb-v a { color: var(--fg); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); text-underline-offset: 2px; }
+  .nb-v .dot { color: var(--muted); padding: 0 6px; }
+  .nb-att { border-left: 1px solid var(--border); padding-left: 12px; min-width: 0; display: grid; gap: 4px; align-content: start; }
+  .nb-att .nb-k { flex: none; }
+  .nb-att.on .nb-k { color: var(--red); }
+  .nb-att ul { list-style: none; margin: 0; padding: 0; font-size: 12px; line-height: 16px; overflow: hidden; }
+  .nb-att li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nb-att li a { color: var(--red); }
+
+  /* stations */
+  .flow-wrap { overflow-x: auto; }
+  .flow { display: flex; align-items: stretch; min-width: 1040px; }
+  .arrow { flex: 0 0 18px; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 16px; }
+  .station { flex: 1 1 0; min-width: 0; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; display: grid; grid-template-rows: auto auto auto auto 1fr; gap: 3px; cursor: pointer; background: var(--bg); border-top: 3px solid var(--tone); height: 182px; }
+  .station.wide { flex: 1.9 1 0; grid-template-rows: auto auto auto auto auto 1fr; }
+  .station:hover { background: var(--surface); }
+  .st-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .st-name { font-weight: 600; font-size: 13px; }
+  .st-wip { font-size: 12px; color: var(--muted); } .st-wip b { font-size: 18px; color: var(--fg); font-variant-numeric: tabular-nums; margin-right: 3px; }
+  .st-text { font-size: 12px; } 
+  .st-times { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .st-andon { align-self: end; font-size: 11px; line-height: 14px; padding: 4px 6px; border-radius: 4px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .st-andon.on { color: var(--red); background: color-mix(in srgb, var(--red) 9%, var(--bg)); border-left: 3px solid var(--red); }
+  .st-andon.off { color: var(--muted); }
+  .substeps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+  .sub { border: 1px solid var(--border); border-radius: 5px; padding: 2px 5px; font-size: 11px; line-height: 14px; border-left: 3px solid var(--tone); min-width: 0; display: grid; }
+  .sub b { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* panels */
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 440px); gap: 14px; align-items: start; }
+  .col { display: grid; gap: 14px; min-width: 0; }
+  @media (max-width: 1000px) { .grid { grid-template-columns: 1fr; } .signals { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  .panel { border: 1px solid var(--border); border-radius: 8px; min-width: 0; background: var(--bg); }
+  .panel > h2 { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 12px; font-size: 13px; font-weight: 600; background: var(--surface); border-bottom: 1px solid var(--border); border-radius: 8px 8px 0 0; white-space: nowrap; min-width: 0; }
+  .panel > h2 .sub-title { font-weight: 400; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+  .panel > h2 .ps { margin-left: auto; font-weight: 400; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1000 auto; }
+  .panel-body { padding: 10px 12px; }
+  .state-msg { padding: 10px 12px; color: var(--muted); text-align: center; font-size: 12px; }
+  .state-msg b { color: var(--fg); }
+
+  /* lanes */
+  .lanes { display: grid; gap: 0; }
+  .axis, .lane { display: grid; grid-template-columns: 220px minmax(0, 1fr) 230px; gap: 10px; align-items: center; }
+  .axis { height: 20px; font-size: 11px; color: var(--muted); }
+  .ticks { position: relative; height: 20px; overflow: hidden; }
+  .tick { position: absolute; top: 2px; transform: translateX(-50%); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .lane { min-height: 50px; border-top: 1px solid var(--border); cursor: pointer; padding: 4px 0; }
+  .lane:hover { background: var(--surface); }
+  .lane-label { min-width: 0; }
+  .lane-label .ttl { font-weight: 600; }
+  .lane-label .clamp2 { font-size: 12px; line-height: 15px; }
+  .lane-label .clamp2 b { font-weight: 600; }
+  .lane-label .lane-title { font-size: 12px; line-height: 15px; }
+  .lane-label .lane-title b { font-weight: 600; }
+  .lane-meta { display: flex; gap: 6px; align-items: center; min-width: 0; font-size: 11px; color: var(--muted); white-space: nowrap; }
+  /* Titles ellipsize; times and model badges never do. */
+  .lane-meta .num, .lane-meta .mtag { flex: none; }
+  .lane-meta .mtag { font-family: var(--mono); font-size: 10px; border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; color: var(--fg); }
+  .lanes-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 0 0 6px; font-size: 12px; color: var(--muted); }
+  .track { position: relative; height: 24px; background: repeating-linear-gradient(90deg, transparent 0 calc(var(--tick, 20%) - 1px), color-mix(in srgb, var(--border) 60%, transparent) calc(var(--tick, 20%) - 1px) var(--tick, 20%)); border-radius: 4px; }
+  .seg { position: absolute; top: 2px; bottom: 2px; border-radius: 3px; border: 1px solid var(--tone); background: color-mix(in srgb, var(--tone) 20%, var(--bg)); font-size: 10px; line-height: 18px; padding: 0 4px; color: var(--fg); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 3px; }
+  .seg.wait { --tone: var(--muted); background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--muted) 14%, var(--bg)) 0 4px, var(--bg) 4px 8px); border-style: dashed; color: var(--muted); }
+  .seg.failed { border-width: 2px; --tone: var(--red); }
+  .seg.running { box-shadow: inset -3px 0 0 var(--tone); }
+  .lane-status { font-size: 12px; min-width: 0; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; color: var(--muted); padding: 6px 0 0; }
+  .legend i { display: inline-block; width: 12px; height: 10px; border-radius: 2px; border: 1px solid var(--tone); background: color-mix(in srgb, var(--tone) 20%, var(--bg)); vertical-align: -1px; margin-right: 4px; }
+
+  /* stacks */
+  .stack { display: flex; align-items: stretch; gap: 0; padding: 8px 0; border-top: 1px solid var(--border); overflow-x: auto; }
+  .stack:first-child { border-top: 0; }
+  .stack-head { flex: 0 0 120px; font-size: 12px; padding-right: 8px; }
+  .prcard .clamp2 { line-height: 17px; height: 34px; }
+  .root-chip { flex: none; align-self: center; font-family: var(--mono); font-size: 11px; border: 1px solid var(--border); border-radius: 4px; padding: 2px 6px; background: var(--surface); }
+  .link { flex: 0 0 20px; align-self: center; text-align: center; color: var(--muted); }
+  .prcard { flex: 0 0 236px; border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; display: grid; gap: 3px; cursor: pointer; border-left: 3px solid var(--tone); }
+  .prcard:hover { background: var(--surface); }
+  .budget { height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--muted) 18%, var(--bg)); overflow: hidden; }
+  .budget > span { display: block; height: 100%; background: var(--tone); }
+  .checks { display: flex; flex-wrap: wrap; gap: 4px; }
+  .ci-trigger { padding: 0 0 8px 128px; margin-top: -4px; }
+  .divergence { margin-top: 3px; padding: 3px 6px; border-left: 3px solid var(--amber); background: color-mix(in srgb, var(--amber) 10%, transparent); border-radius: 3px; }
+
+  /* tables */
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-weight: 600; font-size: 11px; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  td { padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  tr.click { cursor: pointer; }
+  tr.click:hover td { background: var(--surface); }
+  td.r, th.r { text-align: right; }
+  .chain { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 3px; }
+  .chip { display: inline-flex; gap: 4px; align-items: center; font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: 4px; border: 1px solid var(--tone); color: var(--fg); background: color-mix(in srgb, var(--tone) 9%, var(--bg)); white-space: nowrap; }
+  .chip em { font-style: normal; color: var(--tone); font-weight: 600; }
+  .sep { color: var(--muted); font-size: 11px; }
+  .tag { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; padding: 0 4px; border-radius: 3px; border: 1px solid var(--border); color: var(--muted); white-space: nowrap; }
+
+  /* assessment */
+  .tool-id { font-size: 13px; margin-bottom: 2px; }
+  .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .stat { border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; }
+  .stat .v { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 24px; }
+  .stat .k { font-size: 11px; color: var(--muted); }
+  .sevbar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; margin: 10px 0 4px; background: color-mix(in srgb, var(--muted) 15%, var(--bg)); }
+  .sevbar span { background: var(--tone); }
+  .links { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; }
+  .seg-ctl { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  .seg-ctl button { border: 0; border-radius: 0; padding: 2px 10px; background: var(--bg); }
+  .seg-ctl button[aria-pressed="true"] { background: var(--surface); font-weight: 600; box-shadow: inset 0 -2px 0 var(--blue); }
+  .big { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 28px; }
+
+  /* drawer */
+  .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(520px, 100vw); background: var(--bg); border-left: 1px solid var(--border); box-shadow: -8px 0 24px rgb(0 0 0 / 18%); z-index: 20; display: flex; flex-direction: column; transform: translateX(105%); transition: transform .16s ease-out; visibility: hidden; }
+  .drawer.open { transform: none; visibility: visible; }
+  .drawer.wide { width: min(720px, 100vw); }
+  @media (prefers-reduced-motion: reduce) { .drawer { transition: none; } }
+  .drawer-head { display: flex; align-items: flex-start; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+  .drawer-head h2 { margin: 0; font-size: 15px; line-height: 20px; flex: 1; }
+  .drawer-head h2:focus { outline: none; }
+  .drawer-body { overflow-y: auto; padding: 4px 16px 24px; flex: 1; }
+  .dsec { padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .dsec:last-child { border-bottom: 0; }
+  .dsec h3 { margin: 0 0 6px; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; display: flex; gap: 8px; align-items: center; }
+  .dsec h3 .src { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 400; }
+  dl.kv { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 4px 10px; margin: 0; font-size: 12px; }
+  dl.kv dt { color: var(--muted); }
+  dl.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+  .andon { border-left: 3px solid var(--red); background: color-mix(in srgb, var(--red) 8%, var(--bg)); color: var(--fg); padding: 8px 10px; border-radius: 4px; font-size: 12px; }
+  .andon b { color: var(--red); }
+  details.job { border: 1px solid var(--border); border-radius: 6px; margin: 6px 0; }
+  details.job > summary { cursor: pointer; padding: 5px 8px; display: flex; gap: 8px; align-items: center; list-style: none; }
+  details.job > summary::-webkit-details-marker { display: none; }
+  details.job > summary::before { content: "▸"; color: var(--muted); }
+  details.job[open] > summary::before { content: "▾"; }
+  .steps { list-style: none; margin: 0; padding: 0 8px 6px; }
+  .steps li { display: grid; grid-template-columns: 74px minmax(0, 1fr) 56px; gap: 6px; padding: 2px 0; font-size: 12px; align-items: center; }
+  .vchain { list-style: none; margin: 0; padding: 0; }
+  .vchain li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 8px; padding: 4px 0; position: relative; }
+  .vchain li::before { content: ""; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--tone); background: var(--bg); margin-top: 4px; }
+  .vchain li::after { content: ""; position: absolute; left: 6px; top: 18px; bottom: -6px; width: 2px; background: var(--border); }
+  .vchain li:last-child::after { display: none; }
+  table.trail { font-size: 12px; table-layout: fixed; width: 100%; }
+  table.trail col.c-step { width: 76px; } table.trail col.c-aic { width: 64px; } table.trail col.c-when { width: 108px; } table.trail col.c-result { width: 150px; }
+  table.trail td { overflow-wrap: anywhere; }
+  table.trail td:last-child .badge { white-space: normal; text-align: left; }
+  table.trail td { padding: 5px 6px; }
+  table.trail th { padding: 4px 6px; }
+  table.trail td:first-child { white-space: nowrap; font-weight: 600; }
+  table.trail .hop { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--tone); margin-right: 6px; }
+  .totals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .totals > div { border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; }
+  .totals .v { font-size: 18px; font-weight: 600; line-height: 24px; font-variant-numeric: tabular-nums; }
+  .plan { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 8px 0; }
+  .plan > div { border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; }
+  .plan .v { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .plan-list { max-height: 140px; overflow: auto; font-size: 11px; line-height: 15px; border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px 6px 22px; margin: 6px 0; }
+  .scrim { position: fixed; inset: 0; z-index: 19; background: transparent; display: none; }
+  .scrim.open { display: block; }
+
+  dialog { width: min(560px, 92vw); border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--fg); padding: 16px 20px; }
+  dialog::backdrop { background: rgb(0 0 0 / 40%); }
+  dialog h2 { margin: 0 0 8px; font-size: 16px; }
+  dialog ul { padding-left: 20px; margin: 8px 0; }
+  .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+  .skel { color: var(--muted); padding: 20px 0; }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <h1>Agentic Workflow Factory</h1>
+    <div class="meta">
+      <span>Repository <b id="repo">—</b></span>
+      <span id="cycle">Cycle <b>—</b></span>
+      <span id="collected">Collected <b>—</b></span>
+    </div>
+    <div class="spacer"></div>
+    <span id="overall"><span class="badge t-gray">Loading</span></span>
+    <button id="refresh" type="button">Refresh</button>
+    <button id="reset" type="button" class="danger">Reset demo…</button>
+  </div>
+  <div class="meta meta2"><span id="config">Config <b>—</b></span><span id="tznote"></span><span id="overall-note" class="ellipsis"></span></div>
+</header>
+<section class="summary" id="summary" aria-label="Executive summary for the current cycle">
+  <p class="sum-head" id="sum-head">Loading the cycle summary…</p>
+  <div class="sum-figs">
+    <div class="fig" id="fig-delivered"><div class="k">Delivered</div><div class="v">—</div><div class="s"></div></div>
+    <div class="fig" id="fig-progress"><div class="k">In progress</div><div class="v">—</div><div class="s"></div></div>
+    <div class="fig" id="fig-needs"><div class="k">Needs you</div><div class="v">—</div><div class="s"></div></div>
+    <div class="fig" id="fig-cost"><div class="k">Cost</div><div class="v">—</div><div class="s"></div></div>
+  </div>
+</section>
+<div class="kpis">
+  <section class="signals" aria-label="Golden signals for the current cycle">
+    <div class="signal" id="sig-lead"><div class="k">Lead time</div><div class="v">—</div><div class="s">median, issue created → PR opened</div></div>
+    <div class="signal" id="sig-throughput"><div class="k">Throughput</div><div class="v">—</div><div class="s">PRs opened this cycle</div></div>
+    <div class="signal" id="sig-errors"><div class="k">Errors</div><div class="v">—</div><div class="s">failed runs, blocked items, failing CI</div></div>
+    <div class="signal" id="sig-queue"><div class="k">Queue depth</div><div class="v">—</div><div class="s">issues waiting for a worker</div></div>
+    <div class="signal" id="sig-wip"><div class="k">Workers</div><div class="v">—</div><div class="s">workers running at once</div></div>
+    <div class="signal" id="sig-aic"><div class="k">AI credits this cycle</div><div class="v">—</div><div class="s">from gh aw logs</div></div>
+  </section>
+  <section class="policy" id="policy" aria-label="How the work is done">
+    <div class="pol"><div class="k">Intake</div><div class="v muted">—</div></div>
+    <div class="pol"><div class="k">Worker</div><div class="v muted">—</div></div>
+    <div class="pol"><div class="k">Guardrails</div><div class="v muted">—</div></div>
+  </section>
+  <div id="notice" class="notice n-info" role="status" aria-live="polite"><span class="text">Loading factory data from GitHub…</span></div>
+</div>
+
+<main>
+  <section class="nowbar" id="nowbar" aria-label="What is happening now" aria-live="polite"></section>
+  <section class="flow-wrap" aria-label="Station flow">
+    <div class="flow" id="flow"></div>
+  </section>
+  <div class="grid">
+    <div class="col">
+      <section class="panel" aria-labelledby="lanes-title">
+        <h2 id="lanes-title">Parallel workers <span class="sub-title" id="lanes-sub"></span><span class="ps" id="lanes-ps"></span></h2>
+        <div class="panel-body" id="lanes"></div>
+      </section>
+      <section class="panel" aria-labelledby="stacks-title">
+        <h2 id="stacks-title">Pull requests and stacks <span class="sub-title" id="stacks-sub"></span><span class="ps" id="stacks-ps"></span></h2>
+        <div class="panel-body" id="stacks"></div>
+      </section>
+      <section class="panel" aria-labelledby="items-title">
+        <h2 id="items-title">Work items and provenance <span class="sub-title" id="items-sub"></span><span class="ps" id="items-ps"></span></h2>
+        <div id="items"></div>
+      </section>
+      <section class="panel" aria-labelledby="history-title">
+        <h2 id="history-title">Earlier cycles <span class="sub-title">totals stay with their cycle</span><span class="ps" id="history-ps"></span></h2>
+        <div id="history"></div>
+      </section>
+    </div>
+    <div class="col">
+      <section class="panel" aria-labelledby="assess-title">
+        <h2 id="assess-title">Modernization assessment <span class="ps" id="assess-ps"></span></h2>
+        <div id="assessment"></div>
+      </section>
+      <section class="panel" aria-labelledby="usage-title">
+        <h2 id="usage-title">Tokens and AI credits <span class="sub-title">current cycle</span><span class="ps" id="usage-ps"></span></h2>
+        <div class="panel-body" id="usage"></div>
+      </section>
+    </div>
+  </div>
+</main>
+
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" aria-labelledby="drawer-title" role="complementary">
+  <div class="drawer-head">
+    <h2 id="drawer-title" tabindex="-1">Details</h2>
+    <button type="button" id="drawer-close" aria-label="Close details">Close</button>
+  </div>
+  <div class="drawer-body" id="drawer-body"></div>
+</aside>
+
+<dialog id="reset-dialog" aria-labelledby="reset-title">
+  <form method="dialog">
+    <h2 id="reset-title">Reset the demo</h2>
+    <p class="small">This runs the <b id="reset-workflow">AW Demo: Reset</b> workflow on <b id="reset-repo"></b> in two steps. A <b>dry run</b> first lists exactly what would change; nothing changes until you confirm the plan.</p>
+    <div id="reset-body"></div>
+    <label class="small"><input type="checkbox" id="reset-restart"> Start a new cycle afterwards (restart intake)</label>
+    <p class="muted xs" style="margin:8px 0 0">main, workflows, secrets and repository settings are not changed. Earlier cycles stay visible here as totals.</p>
+    <div class="dialog-actions">
+      <button value="cancel" type="submit" id="reset-cancel">Cancel</button>
+      <button type="button" id="reset-preview">Preview reset (dry run)</button>
+      <button type="button" id="reset-apply" class="danger" disabled>Reset demo</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+"use strict";
+const RESET_TOKEN = "__RESET_TOKEN__";
+const RESET_ENABLED = "__RESET_ENABLED__" === "true";
+const FAST_REFRESH_MS = 15000, SLOW_REFRESH_MS = 45000, TICK_MS = 5000, DRAWER_POLL_MS = 6000;
+const params = new URLSearchParams(location.search);
+if (["dark", "light"].includes(params.get("theme"))) document.documentElement.dataset.theme = params.get("theme");
+
+let state = null, lastOk = 0, lastError = null, resetMessage = null, refreshTimer = null, usageView = "stage", laneView = "wave", resetWatch = null;
+let drawer = null, drawerRun = null, drawerTimer = null, drawerTrigger = null;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const ext = (url, text, cls = "") => url ? `<a href="${esc(url)}" target="_blank" rel="noopener" class="${cls}">${text}</a>` : text;
+const badge = (text, tone, live) => `<span class="badge t-${tone}${live ? " live" : ""}">${esc(text)}</span>`;
+
+// ------------------------------------------------------------ formatting
+// Fixture data is a frozen moment; live data follows the wall clock.
+const nowMs = () => state?.fixture && state.now ? Date.parse(state.now) : Date.now();
+function dur(ms) {
+  if (ms == null || !Number.isFinite(ms)) return "—";
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ${String(s % 60).padStart(2, "0")}s`;
+  const h = Math.floor(m / 60);
+  return h < 48 ? `${h}h ${String(m % 60).padStart(2, "0")}m` : `${Math.floor(h / 24)}d ${h % 24}h`;
+}
+const clock = (iso) => iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }) : "—";
+const hm = (iso) => iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) : "—";
+const dateTime = (iso) => iso ? new Date(iso).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) : "—";
+function compact(n) {
+  if (n == null) return "—";
+  if (n >= 1e9) return `${(n / 1e9).toFixed(2)}B`;
+  if (n >= 1e6) return `${(n / 1e6).toFixed(2)}M`;
+  if (n >= 1e4) return `${(n / 1e3).toFixed(1)}K`;
+  return n.toLocaleString();
+}
+const aic = (v) => v == null ? "—" : v.toFixed(2);
+const since = (iso) => iso ? nowMs() - Date.parse(iso) : null;
+const tz = (() => { const o = -new Date().getTimezoneOffset(); const s = o >= 0 ? "+" : "−"; return `UTC${s}${String(Math.floor(Math.abs(o) / 60)).padStart(2, "0")}:${String(Math.abs(o) % 60).padStart(2, "0")}`; })();
+
+// ------------------------------------------------------------ status vocabularies (text always, color never alone)
+const OVERALL = {
+  idle: ["Idle", "gray"], working: ["Working", "blue", true], blocked: ["Blocked", "red"], "awaiting-ci": ["Awaiting CI", "teal"],
+  "awaiting-review": ["Awaiting review", "purple"], delivered: ["Delivered", "green"], resetting: ["Resetting", "amber", true], unavailable: ["Data unavailable", "amber"],
+};
+const STATION = { active: ["Running", "blue", true], waiting: ["Waiting", "amber"], stopped: ["Stopped", "red"], done: ["Done", "green"], idle: ["Idle", "gray"] };
+const STAGE = {
+  intake: ["Intake", "gray"], queue: ["Queued", "amber"], worker: ["Worker running", "blue", true], "worker-failed": ["Worker failed", "red"],
+  blocked: ["Blocked", "red"], pr: ["PR opened", "teal"], "pr-closed": ["PR closed, not merged", "gray"], ci: ["CI running", "blue", true], "ci-failed": ["CI failed", "red"],
+  review: ["Awaiting review", "purple"], done: ["Merged", "green"], closed: ["Closed", "gray"],
+};
+function runBadge(r) {
+  if (!r) return badge("Unknown", "gray");
+  if (r.status === "in_progress") return badge("Running", "blue", true);
+  if (r.status && r.status !== "completed") return badge("Waiting for runner", "amber");
+  const c = r.conclusion;
+  if (c === "success") return badge("Succeeded", "green");
+  if (c === "skipped") return badge("Skipped", "gray");
+  if (c === "cancelled") return badge("Cancelled", "gray");
+  if (c === "action_required") return badge("Action required", "amber");
+  return badge(c && c !== "failure" ? `Failed (${c.replace(/_/g, " ")})` : "Failed", "red");
+}
+function checkBadge(st, label) {
+  const map = { passed: ["passed", "green"], failed: ["failed", "red"], running: ["running", "blue", true], queued: ["queued", "amber"], approval: ["awaiting approval", "amber"], none: ["not started", "gray"] };
+  if (st === "failed" && label === "Size") return badge("Size over budget (advisory)", "amber");
+  if (st === "none" && label === "Size") return state.config.sizeCheckFound === false
+    ? badge("Size check not set up", "gray")
+    : `<span title="${esc(`No ${state.config.workflows.sizeCheck} check on this PR; it may predate the check`)}">${badge("Size not run", "gray")}</span>`;
+  const [text, tone, live] = map[st] ?? [st, "gray"];
+  return badge(`${label} ${text}`, tone, live);
+}
+const MARKER_TONE = { ok: "green", pending: "blue", unstamped: "amber", legacy: "gray", invalid: "red" };
+const MARKER_TIP = {
+  pending: "The run that created it stamps the marker when it finishes; joined by labels, branch and the Finding line until then",
+  unstamped: "Its run finished without stamping a marker (for example, created before stamping existed); joined by labels, branch and the Finding line",
+  legacy: "Created before aw-factory markers and cycle labels; joined by the Finding line and gh-aw safe outputs",
+};
+function markerTag(ms) {
+  if (!ms || ms.state === "ok") return "";
+  return `<span class="tag" style="border-color:var(--${MARKER_TONE[ms.state] ?? "gray"})" title="${esc(MARKER_TIP[ms.state] ?? ms.text)}">${esc(ms.text)}</span>`;
+}
+const toneOfStatus = (s) => ({ success: "green", passed: "green", open: "teal", merged: "green", completed: "green", failure: "red", failed: "red", cancelled: "gray", running: "blue", in_progress: "blue", queued: "amber", waiting: "amber", missing: "gray", unknown: "gray", closed: "gray" }[String(s ?? "").toLowerCase()] ?? "gray");
+const JOB_TONE = { pre_activation: "gray", activation: "gray", agent: "blue", detection: "purple", safe_outputs: "green", conclusion: "teal" };
+const JOB_LABEL = { pre_activation: "Pre-activation", activation: "Activation", agent: "Agent", detection: "Threat detection", safe_outputs: "Safe outputs", conclusion: "Conclusion" };
+
+function panelStatus(panel, labelOk = "Live") {
+  if (!panel) return "";
+  const at = panel.at ? ` · collected ${clock(panel.at)}` : "";
+  const note = panel.notes?.length ? ` — ${panel.notes[0]}` : "";
+  const text = { ok: labelOk, empty: "No data yet", partial: "Partial", unavailable: "Unavailable" }[panel.status] ?? panel.status;
+  return `<span title="${esc((panel.notes ?? []).join("\n"))}">${esc(text + note + at)}</span>`;
+}
+function setHTML(el, html) { if (el._html !== html) { el.innerHTML = html; el._html = html; } }
+const intakeActive = () => state.stations.find((s) => s.id === "intake")?.status === "active";
+function stateMsg(panel, emptyText, unavailableText) {
+  if (panel?.status === "unavailable") return `<div class="state-msg"><b>Unavailable.</b> ${esc(unavailableText)}${panel.notes?.length ? `<br>${esc(panel.notes[0])}` : ""}</div>`;
+  return `<div class="state-msg">${emptyText}</div>`;
+}
+
+// ------------------------------------------------------------ header
+function renderHeader() {
+  $("repo").innerHTML = ext(`https://github.com/${state.repo}`, esc(state.repo));
+  const c = state.cycle;
+  const label = c.id ? `<b>${esc(c.id)}</b>` : "<b>current</b>";
+  const start = c.start ? ` · since ${esc(dateTime(c.start))}${c.resetUrl ? ` (${ext(c.resetUrl, "reset run")})` : ""}` : " · no reset in view";
+  $("cycle").innerHTML = `Cycle ${label}${start}`;
+  const stale = nowMs() - lastOk > 2 * SLOW_REFRESH_MS;
+  $("collected").innerHTML = `Collected <b class="num">${clock(state.fetchedAt)}</b>${stale ? " (stale)" : ""}`;
+  $("tznote").textContent = `Times are local (${tz})`;
+  const cs = state.config.source;
+  $("config").innerHTML = `Config <b>${cs.found ? ext(cs.url, esc(cs.path)) : "defaults"}</b>${cs.error ? ` <span style="color:var(--amber)">(could not read ${esc(cs.path)})</span>` : cs.found ? "" : ` (no ${esc(cs.path)})`} · ${ext(state.config.adoptionUrl, "adoption checklist")}`;
+  // A reset this page dispatched is tracked here until it finishes, even before the run list shows it.
+  const tracking = resetWatch && resetWatch.status !== "completed";
+  const key = tracking ? "resetting" : state.overall;
+  const [text, tone, live] = state.fixture ? ["Fixture data", "purple"] : OVERALL[key] ?? OVERALL.idle;
+  const note = state.fixture ? `Fixture: ${state.overallNote ?? ""}` : tracking ? `Reset run ${resetWatch.runId}: ${resetWatch.status.replace(/_/g, " ")}` : state.overallNote ?? "";
+  const resetUrl = tracking ? resetWatch.url : key === "resetting" ? state.reset?.url : null;
+  setHTML($("overall"), `<span title="${esc(note)}">${resetUrl ? ext(resetUrl, badge(text, tone, live)) : badge(text, tone, live)}</span>`);
+  setHTML($("overall-note"), note ? `<span class="muted">${esc(text)}:</span> ${esc(note)}` : "");
+  $("reset").disabled = !RESET_ENABLED || tracking;
+  $("reset").title = !RESET_ENABLED ? "Reset is disabled for fixture data" : tracking ? "A reset is running" : "";
+
+  const sig = state.signals;
+  const setSig = (id, value, sub, tone) => {
+    const el = $(id);
+    setHTML(el.querySelector(".v"), value);
+    setHTML(el.querySelector(".s"), sub);
+    el.style.color = "";
+    el.querySelector(".v").style.color = tone ? `var(--${tone})` : "";
+  };
+  setSig("sig-lead", sig.leadTime.medianMs != null ? dur(sig.leadTime.medianMs) : "—",
+    sig.leadTime.samples ? `median of ${sig.leadTime.samples}, issue created → PR opened` : "no PRs yet this cycle");
+  const elapsed = sig.throughput.sinceMs != null ? ` in ${dur(sig.throughput.sinceMs)}` : "";
+  setSig("sig-throughput", `${sig.throughput.prs} <small>PR${sig.throughput.prs === 1 ? "" : "s"}</small>`, `opened this cycle${elapsed} · ${sig.throughput.merged} merged`);
+  const E = sig.errors;
+  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const failedText = !E.failedRuns ? "0 failed runs"
+    : `${plural(E.failedRuns, "failed run")}${E.resolved.length === E.failedRuns ? " · resolved" : E.resolved.length ? ` · ${E.resolved.length} resolved` : ""}${E.retrying ? ` · ${E.retrying} retrying` : ""}`;
+  const errParts = [failedText, `${E.blocked} blocked`];
+  if (E.failingPrs) errParts.push(plural(E.failingPrs, "failing PR"));
+  const resolvedLinks = E.resolved.length ? `<br>Resolved: ${E.resolved.map((r) => `<a href="#" data-open="${esc(r.by.open)}">${esc(r.label)}</a>`).join(", ")}` : "";
+  setSig("sig-errors", `${E.count}${E.failedRuns || E.count ? " <small>open</small>" : ""}`, `${errParts.join(" · ")}${resolvedLinks}`, E.count ? "red" : null);
+  setSig("sig-queue", `${sig.queueDepth}`, "issues waiting for a worker");
+  setSig("sig-wip", `${sig.wip.busy} <small>of ${sig.wip.limit} busy</small>`, `Limit: ${sig.wip.limit} at once · ${sig.wip.waiting} waiting for a runner<br>Peak this cycle: ${state.lanes.peak.peak} in parallel`);
+  const u = state.usage.total;
+  const perOpened = sig.aicPerOpenedPr != null ? `${aic(sig.aicPerOpenedPr)} per opened PR` : "— per opened PR";
+  const perMerged = sig.aicPerMergedPr != null ? `${aic(sig.aicPerMergedPr)} per merged PR` : "— per merged PR";
+  setSig("sig-aic", u.measured ? `${aic(u.aic)} <small>AIC</small>` : "—",
+    u.runs ? `${compact(u.tokens)} tokens · ${u.measured} of ${u.runs} runs measured<br>${perOpened} · ${perMerged}` : "no agentic runs this cycle");
+}
+
+// ------------------------------------------------------------ executive summary
+const COST_UNMEASURED = { pending: "Not measured yet", unavailable: "Not measured", "no-model": "Not measured", "no-runs": "No AI runs" };
+function renderSummary() {
+  const S = state.summary;
+  const count = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
+  const link = (open, text, cls = "") => `<a href="#" data-open="${esc(open)}"${cls ? ` class="${cls}"` : ""}>${esc(text)}</a>`;
+  const dot = '<span class="dot">·</span>';
+  const fig = (id, value, sub, tone) => {
+    const el = $(id);
+    setHTML(el.querySelector(".v"), value);
+    setHTML(el.querySelector(".s"), sub);
+    el.querySelector(".v").style.color = tone ? `var(--${tone})` : "";
+  };
+  setHTML($("sum-head"), esc(S.headline));
+
+  const D = S.delivered;
+  fig("fig-delivered", D.opened ? `${D.merged} <small>of ${count(D.opened, "PR")} merged</small>` : '<span class="none">No PRs yet</span>',
+    D.opened ? "A person reviews and merges each PR; nothing auto-merges" : "Workers open PRs as they finish", D.merged ? "green" : null);
+
+  const P = S.inProgress;
+  const running = [
+    P.workers ? `${P.workers} <small>${P.workers === 1 ? "worker" : "workers"} running</small>` : null,
+    P.prsInCi.length ? `${P.prsInCi.length} <small>${P.prsInCi.length === 1 ? "PR" : "PRs"} in CI</small>` : null,
+  ].filter(Boolean);
+  const progressSub = [
+    P.issuesInWork.length ? `Working on ${P.issuesInWork.map((n) => link(`item:${n}`, `#${n}`)).join(", ")}` : null,
+    P.prsInCi.length ? `CI on ${P.prsInCi.map((n) => link(`pr:${n}`, `#${n}`)).join(", ")}` : null,
+    P.waitingForRunner ? `${count(P.waitingForRunner, "worker")} waiting for a runner` : null,
+  ].filter(Boolean);
+  fig("fig-progress", running.length ? running.join("") : '<span class="none">Nothing running</span>',
+    progressSub.length ? progressSub.join(dot) : running.length ? "" : "No workers or CI running right now", running.length ? "blue" : null);
+
+  const N = S.needsYou;
+  const needsValue = N.blocking
+    ? `${N.count} <small>${count(N.blocking, "problem")}${N.review ? `, ${N.review} to review` : ""}</small>`
+    : `${N.count} <small>${count(N.review, "PR")} to review</small>`;
+  // Every entry is its own drawer link, never truncated: each problem by name, then each PR to review by number.
+  const problems = N.entries.filter((e) => e.kind === "attention");
+  const reviews = N.entries.filter((e) => e.kind === "review");
+  const needsSub = [
+    ...problems.map((e) => link(e.open, e.text, "att")),
+    reviews.length ? `To review ${reviews.map((e) => link(e.open, `#${e.number}`)).join(", ")}` : null,
+  ].filter(Boolean).join(dot);
+  fig("fig-needs", N.count ? needsValue : '<span class="none">Nothing</span>',
+    N.count ? needsSub : "No problems and no PRs waiting for review", N.blocking ? "red" : N.review ? "purple" : null);
+
+  const C = S.cost;
+  const perMerged = C.perMergedPr != null ? `${aic(C.perMergedPr)} AIC per merged PR` : C.merged ? "Per merged PR: not measured" : "Per merged PR: known once a PR merges";
+  fig("fig-cost", C.status === "measured" ? `${aic(C.aic)} <small>AIC this cycle</small>` : `<span class="none">${esc(COST_UNMEASURED[C.status] ?? "Not measured")}</span>`,
+    [C.status === "measured" ? perMerged : null, C.note].filter(Boolean).map(esc).join("<br>"));
+}
+
+function renderNotice() {
+  const notes = [];
+  if (state?.fixture) notes.push(["fixture", `Fixture data: ${state.fixture}. Not live GitHub data; reset is disabled.`]);
+  if (lastError) notes.push(["error", `Refresh failed: ${lastError}. Showing data collected ${clock(state?.fetchedAt)}.`]);
+  if (resetMessage) notes.push([resetMessage.error ? "error" : "warn", resetMessage.text]);
+  for (const e of state?.errors ?? []) notes.push(["warn", `GitHub data unavailable: ${e}`]);
+  if (state?.reset && state.reset.status !== "completed") notes.push(["warn", `Reset in progress (${state.reset.title}).`]);
+  if (state?.usage.collector.status === "collecting") notes.push(["info", "Collecting models, tokens and AI credits with gh aw logs (about 10-30s)…"]);
+  if (state?.usage.collector.error) notes.push(["warn", state.usage.collector.error]);
+  if (state && nowMs() - lastOk > 2 * SLOW_REFRESH_MS && !lastError) notes.push(["warn", `Data is stale; last successful refresh ${clock(state.fetchedAt)}.`]);
+  const el = $("notice");
+  if (!notes.length) {
+    el.className = "notice n-info";
+    setHTML(el, `<span class="text">All sources current. Read-only view: GitHub issues, PRs, Actions runs and jobs, and gh-aw run data. Click any station, lane, PR or row for details.</span>`);
+    return;
+  }
+  const [kind, text] = notes[0];
+  el.className = `notice n-${kind}`;
+  setHTML(el, `<span class="text">${esc(text)}</span>${notes.length > 1 ? `<span class="muted" title="${esc(notes.slice(1).map((n) => n[1]).join("\n"))}">+${notes.length - 1} more</span>` : ""}`);
+}
+
+// ------------------------------------------------------------ policy (how the work is done)
+function renderPolicy() {
+  const P = state.policy;
+  const cells = [...$("policy").querySelectorAll(".pol")];
+  const head = (label, file) => `${label}${file?.url ? ` ${ext(file.url, esc(file.path.split("/").pop()))}` : ""}`;
+  const model = (x) => x.model ? `<span class="mono">${esc(x.model)}</span>` : "engine default model";
+  const seen = (x) => x.observedModels?.length ? ` (seen: ${x.observedModels.map((m) => `<span class="mono">${esc(m)}</span>`).join(", ")})` : "";
+  const fill = (cell, label, file, parts) => {
+    const text = parts.filter(Boolean).join(" · ");
+    setHTML(cell.querySelector(".k"), head(label, file));
+    setHTML(cell.querySelector(".v"), `<span title="${esc(text.replace(/<[^>]+>/g, ""))}">${text}</span>`);
+  };
+  const unavailable = (x) => [`<span style="color:var(--amber)">Unavailable: ${esc(x?.error ?? P.notes?.[0] ?? "workflow source not found")}</span>`];
+  const i = P.intake, w = P.worker;
+  const credits = (v) => v >= 1e6 ? `${v / 1e6}M` : v >= 1e4 ? `${v / 1e3}K` : String(v);
+  const capText = (x) => {
+    const run = x.maxAiCredits, day = x.maxDailyAiCredits;
+    const parts = [run?.disabled ? "per-run AIC cap off" : run?.value != null ? `cap ${credits(run.value)} AIC/run` : null,
+      day?.disabled ? "daily cap off" : day?.value != null ? `${credits(day.value)} AIC/day` : null].filter(Boolean);
+    return parts.length ? parts.join(", ") : null;
+  };
+  fill(cells[0], "Intake", i, i && !i.error ? [model(i) + seen(i), i.maxIssues != null && `≤${i.maxIssues} issues per run`, i.maxDispatch != null && `≤${i.maxDispatch} workers dispatched`, i.timeoutMinutes != null && `${i.timeoutMinutes} min timeout`, capText(i)] : unavailable(i));
+  fill(cells[1], "Worker", w, w && !w.error ? [model(w) + seen(w), w.maxPrs != null && `${w.maxPrs} PR per run`, `≤${P.lineBudget} changed lines per PR`, P.maxParts && `≤${P.maxParts} PRs per stack`, `${P.wipLimit} at once`, w.timeoutMinutes != null && `${w.timeoutMinutes} min timeout`, capText(w)] : unavailable(w));
+  // Spend bound per intake run, derived only from the caps and the dispatch limit.
+  const iCap = i?.maxAiCredits?.value, wCap = w?.maxAiCredits?.value, fanout = i?.maxDispatch ?? P.wipLimit;
+  const bound = iCap != null && wCap != null ? `spend per intake run ≤ ${credits(iCap)} + ${fanout} × ${credits(wCap)} = ${credits(iCap + fanout * wCap)} AIC (gh-aw caps)`
+    : [i, w].some((x) => x && !x.error && x.maxAiCredits?.value != null) ? "AIC cap set on only one workflow" : "No AIC cap in frontmatter (gh-aw default applies)";
+  fill(cells[2], "Guardrails", null, P.status === "unavailable" ? unavailable(null) : [
+    P.retries ? `Retries: ${esc(P.retries.map((r) => r.key).join(", "))}` : "No automatic retries configured",
+    bound,
+    P.allowedFiles?.length && `edits limited to ${P.allowedFiles.length} path${P.allowedFiles.length === 1 ? "" : "s"} (${esc(P.allowedFiles.join(", "))})`,
+    w?.fallbackAsIssue === false && "a PR never falls back to an issue",
+    [i, w].every((x) => x && !x.error) && ([i, w].every((x) => x.threatDetection) ? "threat detection before safe outputs" : `<span style="color:var(--amber)">threat detection off for ${[["intake", i], ["worker", w]].filter(([, x]) => !x.threatDetection).map(([k]) => k).join(", ")}</span>`),
+  ]);
+}
+
+// ------------------------------------------------------------ now / next / needs attention
+function renderNowbar() {
+  const n = state.narrative;
+  const phrase = (p) => p.open ? `<a href="#" data-open="${esc(p.open)}">${esc(p.text)}</a>` : esc(p.text);
+  const nowText = n.now.map(phrase).join('<span class="dot">·</span>');
+  const att = n.attention;
+  const resolved = n.resolved ?? [];
+  const resolvedText = resolved.length ? `${resolved.length} earlier failure${resolved.length === 1 ? "" : "s"} resolved (${resolved.map(phrase).join(", ")})` : "";
+  const attHtml = att.length
+    ? `<div class="nb-att on"><span class="nb-k">Needs attention (${att.length})</span><ul>${att.slice(0, 2).map((a) => `<li>${phrase(a)}</li>`).join("")}${att.length > 2 ? `<li class="muted">+${att.length - 2} more: see the Errors signal and stations</li>` : ""}</ul></div>`
+    : `<div class="nb-att"><span class="nb-k">Needs attention</span><ul><li class="muted">${resolved.length ? `Nothing open · ${resolvedText}` : "Nothing. No failed runs, blocked issues or failing checks this cycle."}</li></ul></div>`;
+  setHTML($("nowbar"), `<div class="nb-rows">
+      <div class="nb-row"><span class="nb-k">Now</span><span class="nb-v" title="${esc(n.now.map((p) => p.text).join(" · "))}">${nowText}</span></div>
+      <div class="nb-row"><span class="nb-k">Next</span><span class="nb-v muted">${esc(n.next ?? "Nothing pending in this cycle")}</span></div>
+    </div>${attHtml}`);
+}
+
+// ------------------------------------------------------------ stations
+function renderFlow() {
+  const html = state.stations.map((s, i) => {
+    const [text, tone, live] = STATION[s.status] ?? STATION.idle;
+    const wipWord = { queue: "waiting", review: "in review", pr: "awaiting CI" }[s.id] ?? (s.id === "worker" ? `of ${state.config.wipLimit} busy` : "in progress");
+    const times = `Active ${s.activeMs == null ? "—" : dur(s.activeMs)} · Waiting ${s.waitingMs == null ? "—" : dur(s.waitingMs)}`;
+    const andon = s.andons.length
+      ? `<div class="st-andon on" title="${esc(s.andons.map((a) => a.text).join("\n\n"))}"><b>Stopped:</b> ${esc(s.andons[0].text)}${s.andons.length > 1 ? ` (+${s.andons.length - 1})` : ""}</div>`
+      : `<div class="st-andon off">${esc(s.detail ?? "No stops")}</div>`;
+    const subCounts = (x) => [x.active && `${x.active} running`, x.done && `${x.done} done`, x.failed && `${x.failed} failed`].filter(Boolean).join(" · ") || "none yet";
+    const subs = s.substeps ? `<div class="substeps">${s.substeps.map((x) => `<div class="sub t-${x.failed ? "red" : JOB_TONE[x.name]}" title="${esc(`${x.label}: ${subCounts(x)}`)}"><b>${esc(x.label)}</b><span class="ellipsis">${esc(subCounts(x))}</span></div>`).join("")}</div>` : "";
+    return `${i ? `<div class="arrow" aria-hidden="true">›</div>` : ""}
+      <div class="station t-${tone}${s.substeps ? " wide" : ""}" role="button" tabindex="0" data-open="station:${s.id}" aria-label="${esc(`${s.name}: ${text}. ${s.statusText}`)}">
+        <div class="st-head"><span class="st-name">${esc(s.name)}</span>${badge(text, tone, live)}</div>
+        <div class="st-wip"><b>${s.wip}</b>${esc(wipWord)}</div>
+        <div class="st-text${s.analyzedAt ? "" : " ellipsis"}" title="${esc(s.statusText + (s.analyzedAt ? ` (analyzed ${dateTime(s.analyzedAt)})` : ""))}">${esc(s.statusText)}</div>
+        ${s.analyzedAt ? `<div class="st-text xs muted ellipsis">(analyzed ${esc(dateTime(s.analyzedAt))})</div>` : ""}
+        ${subs || `<div class="st-times">${times}</div>`}
+        ${subs ? `<div class="st-times">${times}</div>` : ""}
+        ${andon}
+      </div>`;
+  }).join("");
+  setHTML($("flow"), html);
+}
+
+// ------------------------------------------------------------ lanes
+function renderLanes() {
+  const L = state.lanes;
+  setHTML($("lanes-ps"), panelStatus(L.panel));
+  const busyText = `${L.busy} of ${L.limit} busy${L.waiting ? ` · ${L.waiting} waiting for a runner` : ""}${L.peak.peak > 1 ? ` · peak ${L.peak.peak} in parallel at ${hm(L.peak.at)}` : ""}`;
+  setHTML($("lanes-sub"), esc(busyText));
+  if (!L.lanes.length) {
+    setHTML($("lanes"), stateMsg(L.panel, intakeActive()
+      ? `<b>Intake is running.</b> Worker lanes appear here as soon as it dispatches them, up to ${L.limit} at once, side by side on one time axis.`
+      : `No worker runs in this cycle yet. Intake dispatches up to <b>${L.limit}</b> worker runs at once; each gets its own lane here, side by side on one time axis.`, "Workflow runs could not be loaded."));
+    return;
+  }
+  // Default view: the latest dispatch wave, padded by a minute, so a parallel
+  // burst stays readable inside a long cycle. "Whole cycle" spans from the cycle
+  // start (the reset), so the wait for assessment and intake is visible too.
+  const waves = L.waves ?? [];
+  const wave = laneView === "wave" && L.defaultWave != null ? waves[L.defaultWave] : null;
+  const shown = wave ? L.lanes.filter((l) => l.wave === wave.index) : L.lanes;
+  const anyActive = shown.some((l) => l.status !== "completed");
+  const cycleStart = state.cycle.start ? Math.min(Date.parse(state.cycle.start), Date.parse(L.axis.start)) : Date.parse(L.axis.start);
+  const start = wave ? Date.parse(wave.start) - 60000 : cycleStart;
+  const end = wave ? (wave.end ? Date.parse(wave.end) : nowMs()) + 60000 : Math.max(anyActive ? nowMs() : Date.parse(L.axis.end), start + 60000);
+  const range = end - start;
+  const stepMin = [1, 2, 5, 10, 15, 30, 60, 120, 240].find((m) => range / (m * 60000) <= 7) ?? 480;
+  const ticks = [];
+  const first = Math.ceil(start / (stepMin * 60000)) * stepMin * 60000;
+  for (let t = first; t <= end; t += stepMin * 60000) ticks.push(t);
+  const pct = (iso) => Math.min(100, Math.max(0, ((Date.parse(iso) - start) / range) * 100));
+  const tickPct = (stepMin * 60000 / range) * 100;
+  const titles = new Map(state.items.items.map((i) => [i.number, i.title]));
+  const rows = shown.map((l) => {
+    const segs = l.segments.map((s) => {
+      const left = pct(s.start), right = s.end ? pct(s.end) : 100;
+      const width = Math.max(0.5, right - left);
+      const failed = s.conclusion === "failure" || s.conclusion === "timed_out";
+      const running = !s.end;
+      const tone = s.kind === "wait" ? "" : `t-${JOB_TONE[s.label] ?? "gray"}`;
+      const name = s.kind === "wait" ? "Waiting for runner" : (JOB_LABEL[s.label] ?? s.label);
+      const statusWord = failed ? "failed" : running ? (s.kind === "wait" ? "now" : "running") : s.kind === "wait" ? "" : (s.conclusion ?? s.status);
+      const ms = (s.end ? Date.parse(s.end) : end) - Date.parse(s.start);
+      const tip = `${name}${statusWord ? ` (${statusWord})` : ""}: ${dur(ms)}, ${clock(s.start)}–${s.end ? clock(s.end) : "now"}`;
+      return `<div class="seg ${s.kind === "wait" ? "wait" : ""} ${tone}${failed ? " failed" : ""}${running ? " running" : ""}" style="left:${left.toFixed(2)}%;width:${width.toFixed(2)}%" title="${esc(tip)}">${width > 9 ? esc(name + (failed ? " ✕" : "")) : ""}</div>`;
+    }).join("");
+    const title = l.issue ? titles.get(l.issue) : null;
+    const statusTone = l.status !== "completed" ? "blue" : l.conclusion !== "success" ? "red" : l.outcomeState === "noop" ? "muted" : l.outcomeState === "warning" ? "amber" : "green";
+    const measured = l.usage?.state === "measured" || l.usage?.state === "partial";
+    const capNote = l.capPct != null ? ` · ${Math.round(l.capPct)}% of cap` : "";
+    const usage = measured ? `${aic(l.usage.aic)} AIC${capNote} · ${compact((l.usage.tokens?.input ?? 0) + (l.usage.tokens?.output ?? 0) + (l.usage.tokens?.cacheRead ?? 0) + (l.usage.tokens?.cacheWrite ?? 0))} tok`
+      : l.usage?.state === "no-agent" ? "No tokens: agent did not run" : l.usage?.state === "running" ? "Model and usage after the run" : "Usage pending";
+    const modelTag = l.model ? `<span class="mtag" title="${esc(`Model ${l.model}${l.effort ? `, reasoning effort ${l.effort}` : ""} (gh aw logs)`)}">${esc(l.model)}${l.effort ? ` · ${esc(l.effort)}` : ""}</span>` : "";
+    const times = `${clock(l.startedAt ?? l.createdAt)} → ${l.status === "completed" ? clock(l.endedAt) : "running"}`;
+    return `<div class="lane" role="button" tabindex="0" data-open="run:${l.runId}" aria-label="${esc(`Worker run ${l.runId} for issue ${l.issue ?? "unknown"}: ${l.statusText}`)}">
+      <div class="lane-label"><div class="ellipsis lane-title" title="${esc(title ?? "")}"><b>${l.issue ? `#${l.issue}` : "Issue unknown"}</b> ${esc(title ?? "")}</div>
+        <div class="lane-meta"><span class="num">${times}</span></div>
+        <div class="lane-meta"><span class="ellipsis">Run ${l.runId}</span></div></div>
+      <div class="track" style="--tick:${tickPct.toFixed(3)}%">${segs}</div>
+      <div class="lane-status"><div class="ellipsis" style="color:var(--${statusTone})" title="${esc(l.statusText)}">${esc(l.statusText)}</div>
+        ${modelTag ? `<div class="lane-meta">${modelTag}</div>` : ""}
+        <div class="lane-meta"><span class="ellipsis" title="${esc(`${usage}${l.cap ? ` (cap ${l.cap} AIC per run)` : ""}`)}">${esc(usage)}</span></div>
+        ${l.andon ? `<div class="xs ellipsis" style="color:var(--red)" title="${esc(l.andon.text)}">Stopped: ${esc(l.andon.text)}</div>` : ""}</div>
+    </div>`;
+  }).join("");
+  const axis = `<div class="axis"><div>Issue · run</div><div class="ticks">${ticks.filter((t) => { const p = ((t - start) / range) * 100; return p > 4 && p < 90; }).map((t) => `<span class="tick" style="left:${(((t - start) / range) * 100).toFixed(2)}%">${hm(new Date(t).toISOString())}</span>`).join("")}</div><div>Status</div></div>`;
+  const legend = `<div class="legend"><span><i class="t-gray" style="border-style:dashed"></i>Waiting for runner</span>${["activation", "agent", "detection", "safe_outputs", "conclusion"].map((k) => `<span><i class="t-${JOB_TONE[k]}"></i>${JOB_LABEL[k]}</span>`).join("")}<span>✕ failed job · right edge marker = running</span></div>`;
+  const others = L.lanes.length - shown.length;
+  const waveText = wave
+    ? `Wave ${wave.index + 1} of ${waves.length}: ${wave.size} run${wave.size === 1 ? "" : "s"}${wave.dispatchedBy.length === 1 ? ` dispatched by intake run ${wave.dispatchedBy[0]}` : ""}, ${hm(wave.start)}–${wave.end ? hm(wave.end) : "now"}${others ? ` · ${others} more run${others === 1 ? "" : "s"} this cycle` : ""}`
+    : `${L.lanes.length} worker run${L.lanes.length === 1 ? "" : "s"} in ${waves.length} wave${waves.length === 1 ? "" : "s"} this cycle${state.cycle.start ? `, axis from the cycle start at ${hm(new Date(cycleStart).toISOString())}` : ""}`;
+  const toggle = waves.length
+    ? `<div class="seg-ctl" role="group" aria-label="Time axis">${[["wave", "Latest wave"], ["cycle", "Whole cycle"]].map(([v, label]) => `<button type="button" data-lanes="${v}" aria-pressed="${laneView === v}">${label}</button>`).join("")}</div>`
+    : "";
+  setHTML($("lanes"), `<div class="lanes-bar">${toggle}<span>${esc(waveText)}</span></div><div class="lanes">${axis}${rows}</div>${legend}`);
+}
+
+// ------------------------------------------------------------ stacks
+function prTone(pr) {
+  if (pr.state === "MERGED") return "green";
+  if (pr.state === "CLOSED") return "gray";
+  if (pr.ci.state === "failed") return "red";
+  if (pr.ci.state === "running") return "blue";
+  if (pr.overBudget || pr.size.state === "failed") return "amber";
+  if (pr.ci.state === "approval" || pr.size.state === "approval") return "amber";
+  if (pr.ci.state === "passed") return "purple";
+  return "teal";
+}
+const sizeAndon = (pr) => pr.state === "OPEN" && (pr.overBudget || pr.size.state === "failed");
+function prStateText(pr) {
+  if (pr.state === "MERGED") return "Merged";
+  if (pr.state === "CLOSED") return "Closed";
+  if (pr.ci.state === "failed") return "CI failing";
+  if (pr.ci.state === "running" || pr.size.state === "running") return "CI running";
+  if (pr.ci.state === "approval" || pr.size.state === "approval") return "CI awaiting approval";
+  if (pr.ci.state === "passed") return "Awaiting review";
+  return pr.draft ? "Draft, awaiting CI" : "Awaiting CI";
+}
+function renderStacks() {
+  const S = state.stacks;
+  setHTML($("stacks-ps"), panelStatus(S.panel));
+  const stacked = S.stacks.filter((s) => s.stacked).length;
+  setHTML($("stacks-sub"), esc(`budget ${S.budget} changed lines per PR${stacked ? ` · ${stacked} stack${stacked === 1 ? "" : "s"}` : ""}`));
+  if (!S.stacks.length) {
+    setHTML($("stacks"), stateMsg(S.panel, state.lanes.busy + state.lanes.waiting ? `<b>Workers are running.</b> Their pull requests appear here after threat detection passes, each within ${S.budget} changed lines.` : intakeActive() ? `<b>Intake is running.</b> Pull requests follow once its workers finish.` : `No factory pull requests in this cycle yet. Each PR stays within <b>${S.budget}</b> changed lines (additions + deletions); larger work for one issue becomes a stack where each part targets the previous part's branch.`, "Pull requests could not be loaded."));
+    return;
+  }
+  const html = S.stacks.map((s) => {
+    const head = `<div class="stack-head"><div><b>${s.issue ? `<a href="#" data-open="item:${s.issue}">Issue #${s.issue}</a>` : "No linked issue"}</b></div><div class="xs muted">${s.stacked ? `Stack of ${s.of}${s.complete ? "" : `, ${s.prs.length} opened`}` : "Single PR"}</div>${s.stacked ? `<div class="xs" title="Each part merges after the part before it">Merge order: ${s.mergeOrder.map((n) => `#${n}`).join(" → ")}</div>` : ""}</div>`;
+    const cards = s.prs.map((p) => {
+      const tone = prTone(p);
+      const pct = Math.min(100, (p.changed / p.budget) * 100);
+      return `<div class="link" aria-hidden="true">→</div>
+        <div class="prcard t-${tone}" role="button" tabindex="0" data-open="pr:${p.number}" aria-label="${esc(`PR ${p.number}: ${prStateText(p)}, ${p.changed} of ${p.budget} lines`)}">
+          <div class="clamp2" title="${esc(p.title)}"><b>#${p.number}</b> ${esc(p.title)}</div>
+          <div class="xs muted ellipsis">${s.stacked ? `Part ${p.position} of ${s.of} · ` : ""}base <span class="mono">${esc(p.base)}</span>${markerTag(p.markerStatus) ? ` · ${markerTag(p.markerStatus)}` : ""}</div>
+          ${s.stacked ? `<div class="xs">${p.mergesAfter ? `<span style="color:var(--amber)">Merges after #${p.mergesAfter}</span>` : p.state === "MERGED" ? "Merged" : "Merges first"}</div>` : ""}
+          <div class="xs num"><span style="color:var(--${tone})">${esc(prStateText(p))}</span> · <span class="${p.overBudget ? "" : "muted"}" style="${p.overBudget ? "color:var(--red);font-weight:600" : ""}">${p.changed} / ${p.budget} lines${p.overBudget ? " (over budget)" : ""}</span> <span class="muted">+${p.additions} −${p.deletions}</span></div>
+          <div class="budget t-${p.overBudget ? "red" : pct > 80 ? "amber" : "green"}" role="img" aria-label="${p.changed} of ${p.budget} changed lines"><span style="width:${pct.toFixed(1)}%"></span></div>
+          <div class="checks">${checkBadge(p.ci.state, "CI")}${checkBadge(p.size.state, "Size")}</div>
+          ${sizeAndon(p) ? `<div class="xs" style="color:var(--amber)" title="The ${esc(state.config.workflows.sizeCheck)} check is advisory; it does not block merging">Andon: over ${p.budget} lines. Split into a stack (advisory)</div>` : ""}
+        </div>`;
+    }).join("");
+    return `<div class="stack">${head}<div class="root-chip">${esc(s.root ?? "main")}</div>${cards}</div>${ciTriggerLine(s)}`;
+  }).join("");
+  setHTML($("stacks"), html);
+}
+// The Stack CI trigger is plumbing: one line under the stack, never a lane.
+function ciTriggerLine(s) {
+  const t = s.ciTrigger;
+  if (!t || !s.stacked) return "";
+  const tone = t.failed ? "red" : t.status !== "completed" ? "blue" : "muted";
+  return `<div class="xs ci-trigger" style="color:var(--${tone})" title="${esc(`${state.config.workflows.stackCi}: pushes an empty commit so stacked parts after the first get CI`)}">CI plumbing: ${ext(t.url, "Stack CI trigger")} ${esc(t.text.charAt(0).toLowerCase() + t.text.slice(1))}${t.endAt ? ` · ${esc(hm(t.endAt))}` : ""}</div>`;
+}
+
+// ------------------------------------------------------------ items
+const CHAIN_LABEL = { finding: "Finding", intake: "Intake", issue: "Issue", worker: "Worker", pr: "PR", ci: "CI" };
+function chainChip(node) {
+  const tone = node.kind === "finding" ? (node.status === "missing" || node.status === "not in current assessment" ? "gray" : "teal") : toneOfStatus(node.status);
+  const status = node.kind === "finding" ? node.status : String(node.status ?? "").replace(/_/g, " ");
+  return `<span class="chip t-${tone}" title="${esc(`${node.label}${node.via ? ` (matched by ${node.via})` : ""}`)}">${CHAIN_LABEL[node.kind]}${node.kind === "pr" && node.prNumber ? ` #${node.prNumber}` : ""} <em>${esc(status)}</em></span>`;
+}
+function itemAic(item) {
+  const row = state.usage.byItem.find((r) => r.key === `#${item.number}`);
+  if (!row) return "—";
+  return row.measured ? aic(row.aic) : row.pending ? "pending" : "—";
+}
+function renderItems() {
+  const I = state.items;
+  setHTML($("items-ps"), panelStatus(I.panel));
+  setHTML($("items-sub"), esc(`${I.items.length} this cycle${I.legacyCount ? ` · ${I.legacyCount} legacy (no marker)` : ""}${I.pendingCount ? ` · ${I.pendingCount} marker pending` : ""}`));
+  if (!I.items.length) {
+    setHTML($("items"), stateMsg(I.panel, intakeActive() ? `<b>Intake is creating issues from the assessment</b>, at most ${state.policy.intake?.maxIssues ?? 3} per run. They appear here as soon as they exist, each traced finding → intake run → issue → worker run → PR → CI.` : "No work items in this cycle yet. Intake turns assessment findings into at most three issues per run; each row then traces finding → intake run → issue → worker run → PR → CI.", "Issues could not be loaded."));
+    return;
+  }
+  const rows = I.items.map((i) => {
+    const [text, tone, live] = STAGE[i.stage] ?? ["Unknown", "gray"];
+    return `<tr class="click" tabindex="0" data-open="item:${i.number}">
+      <td style="min-width:200px"><div>${ext(i.url, `#${i.number}`)} ${esc(i.title)}</div>
+        <div class="xs muted">${i.finding ? `<span class="mono">${esc(i.finding)}</span>${i.findings.length > 1 ? ` <span class="muted">+${i.findings.length - 1} part${i.findings.length === 2 ? "" : "s"}</span>` : ""}` : "no finding key"}${markerTag(i.markerStatus) ? ` · ${markerTag(i.markerStatus)}` : ""}</div></td>
+      <td>${badge(text, tone, live)}</td>
+      <td><div class="chain">${i.provenance.map(chainChip).join('<span class="sep">→</span>')}</div></td>
+      <td class="r num nowrap">${i.leadTimeMs != null ? dur(i.leadTimeMs) : "—"}</td>
+      <td class="r num nowrap">${itemAic(i)}</td>
+    </tr>`;
+  }).join("");
+  setHTML($("items"), `<table><thead><tr><th>Issue</th><th>Stage</th><th title="finding → intake run → issue → worker run → PR → CI">Provenance <span style="font-weight:400">(finding → intake → issue → worker → PR → CI)</span></th><th class="r">Lead time</th><th class="r">AIC</th></tr></thead><tbody>${rows}</tbody></table>`);
+}
+
+// ------------------------------------------------------------ assessment
+const SEV_TONE = { Mandatory: "red", Potential: "amber", Optional: "blue", Information: "gray" };
+function renderAssessment() {
+  const A = state.assessment;
+  setHTML($("assess-ps"), panelStatus(A.panel));
+  const d = A.data;
+  const run = A.run;
+  let runLine = "";
+  if (run) {
+    const step = run.current ? ` · ${esc(run.current.job)}${run.current.step ? ` › ${esc(run.current.step)}` : ""}` : "";
+    // A publish run takes seconds; the analysis it publishes ran earlier, outside CI.
+    const took = run.publishesReport && run.status === "completed"
+      ? `published the committed report in ${dur(run.durationMs)}${d?.analysisStart ? `; the analysis ran ${esc(dateTime(d.analysisStart))}` : ""}`
+      : run.status === "completed" ? `took ${dur(run.durationMs)}` : `${dur(run.durationMs)} so far`;
+    runLine = `<div class="small" style="margin-bottom:8px">${runBadge(run)} ${ext(run.url, `${esc(state.config.workflows.assessment)} run ${run.id}`)}${step}${run.inCycle ? "" : ' <span class="muted">(earlier cycle)</span>'}
+      <span class="muted"> · ${took}</span>
+      <a href="#" data-open="run:${run.id}" class="small"> details</a></div>`;
+  }
+  if (!d) {
+    setHTML($("assessment"), `<div class="panel-body">${runLine}${stateMsg(A.panel, "No assessment report found. Run the assessment workflow, or commit the GitHub Copilot modernization output under the configured path.", "The assessment report could not be read.")}</div>`);
+    return;
+  }
+  const sevTotal = Object.values(d.severity).reduce((a, b) => a + b, 0) || 1;
+  const sevOrder = ["Mandatory", "Potential", "Optional", "Information"];
+  const bar = sevOrder.filter((k) => d.severity[k]).map((k) => `<span class="t-${SEV_TONE[k]}" style="width:${(d.severity[k] / sevTotal * 100).toFixed(1)}%" title="${k}: ${d.severity[k]}"></span>`).join("");
+  const sevLegend = sevOrder.map((k) => `<span><span class="badge t-${SEV_TONE[k]}">${k} ${d.severity[k] ?? 0}</span></span>`).join(" ");
+  const notes = (A.panel.notes ?? []).length ? "" : (d.source === "committed" ? "" : "");
+  const findings = d.findings.map((f) => `<tr class="click" tabindex="0" data-open="finding:${esc(f.key)}">
+      <td>${badge(f.severity, SEV_TONE[f.severity] ?? "gray")}</td>
+      <td><div>${esc(f.label)}</div><div class="xs muted mono">${esc(f.ruleId)} · ${esc(f.project)}</div><div class="xs">${esc(f.detail)}</div></td>
+      <td class="nowrap">${f.issue ? `<a href="#" data-open="item:${f.issue}">#${f.issue}</a>` : '<span class="muted">no issue</span>'}</td></tr>`).join("");
+  setHTML($("assessment"), `<div class="panel-body">
+      ${runLine}
+      <div class="tool-id"><b>${esc(d.tool?.name ?? "Assessment")}</b>${d.tool?.plugin ? ` <span class="muted">(${esc(d.tool.plugin)}${d.tool.version ? ` v${esc(d.tool.version)}` : ", version not recorded"})</span>` : ""}${d.target ? ` · target <span class="mono">${esc(d.target)}</span>` : ""}</div>
+      <div class="xs muted" style="margin-bottom:8px">${d.source === "artifact" && d.runId ? `From ${ext(`https://github.com/${state.repo}/actions/runs/${d.runId}`, `${esc(state.config.workflows.assessment)} run ${d.runId}`)} (artifact)` : esc(d.sourceLabel)}${d.analyzedAt ? ` · analyzed ${esc(dateTime(d.analyzedAt))}` : ""}${d.tool?.versionSource ? ` · version from <span class="mono">${esc(d.tool.versionSource)}</span>` : ""}</div>
+      ${(d.notes ?? []).map((n) => `<div class="xs" style="color:var(--amber);margin-bottom:6px">${esc(n)}</div>`).join("")}
+      <div class="stats">
+        <div class="stat"><div class="v">${d.projects.length}</div><div class="k">projects</div></div>
+        <div class="stat"><div class="v">${d.packages.total ?? "—"}</div><div class="k">packages · ${d.packages.flagged} flagged</div></div>
+        <div class="stat"><div class="v">${compact(d.apisAnalyzed)}</div><div class="k">APIs analyzed</div></div>
+        <div class="stat"><div class="v">${d.findings.length}</div><div class="k">findings</div></div>
+      </div>
+      <div class="sevbar" role="img" aria-label="${esc(sevOrder.map((k) => `${k} ${d.severity[k] ?? 0}`).join(", "))}">${bar}</div>
+      <div class="small" style="display:flex;flex-wrap:wrap;gap:4px">${sevLegend}</div>
+    </div>
+    <table><thead><tr><th>Severity</th><th>Finding</th><th>Issue</th></tr></thead><tbody>${findings}</tbody></table>
+    <div class="panel-body links">${d.links.map((l) => ext(l.url, esc(l.label))).join("")}</div>`);
+}
+
+// ------------------------------------------------------------ usage
+const STAGE_NAME = { assessment: "Assessment", intake: "Intake", worker: "Worker" };
+function renderUsage() {
+  const U = state.usage;
+  setHTML($("usage-ps"), panelStatus(U.panel));
+  const t = U.total;
+  if (!t.runs) {
+    setHTML($("usage"), stateMsg(U.panel, "No agentic runs in this cycle yet. Models, tokens and AI credits appear here per run once gh aw logs reports them.", "gh aw logs data could not be collected."));
+    return;
+  }
+  const rowsFor = (rows, nameOf) => rows.map((r) => `<tr><td>${nameOf(r)}</td><td class="r num">${r.runs ?? "—"}</td><td class="r num">${r.measured || r.aic ? aic(r.aic) : "—"}</td><td class="r num">${r.measured || r.tokens ? compact(r.input) : "—"}</td><td class="r num">${r.measured || r.tokens ? compact(r.output) : "—"}</td><td class="r num">${r.measured || r.tokens ? compact(r.cacheRead + r.cacheWrite) : "—"}</td></tr>`).join("");
+  const views = {
+    stage: rowsFor(U.byStage, (r) => `${esc(STAGE_NAME[r.key] ?? r.key)}${r.pending + r.unavailable ? ` <span class="xs muted">(${r.pending + r.unavailable} pending)</span>` : ""}${r.noAgent ? ` <span class="xs muted">(${r.noAgent} no agent)</span>` : ""}`),
+    model: rowsFor(U.byModel, (r) => `<span class="mono">${esc(r.key)}</span>`),
+    item: rowsFor(U.byItem, (r) => r.key === "shared" ? "Shared (assessment, intake)" : `<a href="#" data-open="item:${esc(r.key.slice(1))}">${esc(r.key)}</a>`),
+  };
+  const head = `<thead><tr><th>${{ stage: "Stage", model: "Model", item: "Item" }[usageView]}</th><th class="r">Runs</th><th class="r">AIC</th><th class="r">Input</th><th class="r">Output</th><th class="r">Cache r+w</th></tr></thead>`;
+  const pending = t.pending + t.unavailable;
+  setHTML($("usage"), `
+    <div style="display:flex;gap:18px;align-items:flex-end;flex-wrap:wrap">
+      <div><div class="big">${t.measured ? aic(t.aic) : "—"} <span class="small muted">AIC</span></div><div class="xs muted">total this cycle</div></div>
+      <div><div class="big">${t.measured ? compact(t.tokens) : "—"}</div><div class="xs muted">tokens incl. cache</div></div>
+      <div><div class="big">${state.signals.aicPerOpenedPr != null ? aic(state.signals.aicPerOpenedPr) : "—"}</div><div class="xs muted">AIC per opened PR (${state.signals.throughput.prs})</div></div>
+      <div><div class="big">${state.signals.aicPerMergedPr != null ? aic(state.signals.aicPerMergedPr) : "—"}</div><div class="xs muted">AIC per merged PR (${state.signals.throughput.merged ? state.signals.throughput.merged : "none merged yet"})</div></div>
+    </div>
+    <div class="xs muted" style="margin:6px 0 8px">${t.measured} of ${t.runs} agentic runs measured${pending ? ` · ${pending} pending` : ""}${t.noAgent ? ` · ${t.noAgent} ended before the agent ran (no tokens)` : ""}</div>
+    <div class="seg-ctl" role="group" aria-label="Group by">${["stage", "model", "item"].map((v) => `<button type="button" data-usage="${v}" aria-pressed="${usageView === v}">By ${v}</button>`).join("")}</div>
+    <table style="margin-top:6px">${head}<tbody>${views[usageView] || `<tr><td colspan="6" class="muted">No measured runs yet.</td></tr>`}</tbody></table>
+    <div class="xs muted" style="margin-top:8px">AIC = GitHub AI credits as reported per run by <span class="mono">gh aw logs</span>. Tokens = input + output + cache read + cache write from gh-aw token usage. Model rows include the router's classifier calls. Runs still in progress or not yet collected are excluded, never estimated.</div>`);
+}
+
+function renderHistory() {
+  const H = state.cycle.history.filter((h) => h.runs || h.prsOpened || h.prFallbacks || h.start);
+  setHTML($("history-ps"), panelStatus(state.signals.panel));
+  if (!H.length) {
+    setHTML($("history"), `<div class="state-msg">No earlier cycles in view. Each applied reset starts a new cycle; earlier cycles keep their totals here.</div>`);
+    return;
+  }
+  const rows = H.map((h) => {
+    const notes = [h.failedRuns && `${h.failedRuns} failed run${h.failedRuns === 1 ? "" : "s"}`, h.prFallbacks && `${h.prFallbacks} PR${h.prFallbacks === 1 ? "" : "s"} fell back to an issue`].filter(Boolean);
+    return `<tr><td><b>${esc(h.id ?? (h.start ? "cycle" : "before first reset"))}</b> <span class="xs muted">${h.start ? esc(dateTime(h.start)) : "…"} → ${esc(dateTime(h.end))}</span>${notes.length ? `<div class="xs" style="color:var(--amber)">${esc(notes.join(" · "))}</div>` : ""}</td>
+    <td class="r num">${h.runs}</td>
+    <td class="r num">${h.prsOpened}</td>
+    <td class="r num">${h.usage.measured ? aic(h.usage.aic) : "—"}</td><td class="r num">${h.usage.measured ? compact(h.usage.input + h.usage.output + h.usage.cacheRead + h.usage.cacheWrite) : "—"}</td></tr>`;
+  }).join("");
+  setHTML($("history"), `<table><thead><tr><th>Cycle</th><th class="r">Agentic runs</th><th class="r">PRs opened</th><th class="r">AIC</th><th class="r">Tokens</th></tr></thead><tbody>${rows}</tbody></table>`);
+}
+
+// ------------------------------------------------------------ drawer
+function openDrawer(target, trigger) {
+  drawer = target;
+  drawerTrigger = trigger ?? document.activeElement;
+  history.replaceState(null, "", `#${target}`);
+  $("drawer").classList.add("open");
+  $("scrim").classList.add("open");
+  drawerRun = null;
+  renderDrawer();
+  $("drawer-title").focus();
+  if (target.startsWith("run:")) loadRun(target.slice(4));
+}
+function closeDrawer() {
+  drawer = null; drawerRun = null;
+  clearTimeout(drawerTimer);
+  history.replaceState(null, "", location.pathname + location.search);
+  $("drawer").classList.remove("open");
+  $("scrim").classList.remove("open");
+  drawerTrigger?.focus?.();
+}
+async function loadRun(id) {
+  clearTimeout(drawerTimer);
+  try {
+    const res = await fetch(`api/run/${encodeURIComponent(id)}`, { cache: "no-store" });
+    const body = await res.json();
+    if (drawer !== `run:${id}`) return;
+    drawerRun = res.ok ? body : { error: body.error ?? `HTTP ${res.status}` };
+  } catch (err) {
+    if (drawer !== `run:${id}`) return;
+    drawerRun = { error: err.message };
+  }
+  renderDrawer();
+  const r = drawerRun;
+  if (r && !r.error && (r.status !== "completed" || r.audit?.status === "collecting" || r.usage?.state === "pending")) {
+    drawerTimer = setTimeout(() => drawer === `run:${id}` && loadRun(id), DRAWER_POLL_MS);
+  }
+}
+const sec = (title, body, src) => `<div class="dsec"><h3>${esc(title)}${src ? `<span class="src">${src}</span>` : ""}</h3>${body}</div>`;
+const kv = (pairs) => `<dl class="kv">${pairs.filter(Boolean).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join("")}</dl>`;
+
+function usageSection(u, run = {}) {
+  if (!u) return sec("Model, tokens and AI credits", `<div class="muted small">Not an agentic run.</div>`);
+  if (u.state === "running") return sec("Model, tokens and AI credits", `<div class="muted small">Run in progress. gh aw logs reports model, tokens and AI credits after it completes.</div>`, "gh aw logs");
+  if (u.state === "no-agent") return sec("Model, tokens and AI credits", `<div class="small"><b>No tokens.</b> ${esc(u.note ?? "The agent did not run.")} Nothing was spent on model calls; this is not reported as zero.</div>`, "gh aw logs");
+  if (u.state === "pending" || u.state === "unavailable") return sec("Model, tokens and AI credits", `<div class="muted small">${esc(u.note ?? "Not collected yet.")}</div>`, "gh aw logs");
+  const t = u.tokens ?? {};
+  const total = (t.input ?? 0) + (t.output ?? 0) + (t.cacheRead ?? 0) + (t.cacheWrite ?? 0);
+  const models = (u.byModel ?? []).map((m) => `<tr><td class="mono">${esc(m.model)}</td><td class="r num">${m.requests ?? "—"}</td><td class="r num">${compact(m.input)}</td><td class="r num">${compact(m.output)}</td><td class="r num">${compact(m.cacheRead + m.cacheWrite)}</td><td class="r num">${aic(m.aic)}</td></tr>`).join("");
+  return sec("Model, tokens and AI credits", `${kv([
+    ["Model", `<span class="mono">${esc(u.model ?? "—")}</span>${u.requestedModel && u.requestedModel !== u.model ? ` <span class="muted">(requested ${esc(u.requestedModel)})</span>` : ""}`],
+    ["Reasoning effort", esc(u.effort ?? "—")],
+    u.routing ? ["Routing", esc([u.routing.mode && `mode ${u.routing.mode}`, u.routing.objective && `objective ${u.routing.objective}`, u.routing.source && `via ${u.routing.source}`].filter(Boolean).join(" · ") || "—")] : null,
+    ["AI credits", `<b class="num">${aic(u.aic)} AIC</b>${u.state === "partial" ? ' <span class="muted">(partial coverage)</span>' : ""}`],
+    run.cap ? ["Per-run cap", `<span class="num">${run.cap} AIC</span>${run.capPct != null ? ` <span class="muted">· used ${Math.round(run.capPct)}%</span>` : ""} <span class="muted">(max-ai-credits)</span>`] : null,
+    ["Tokens", `<span class="num">${compact(total)}</span> <span class="muted">= input ${compact(t.input)} + output ${compact(t.output)} + cache read ${compact(t.cacheRead)} + cache write ${compact(t.cacheWrite)}</span>`],
+    t.requests != null ? ["Model requests", `<span class="num">${t.requests}</span>`] : null,
+  ])}${models ? `<table style="margin-top:8px"><thead><tr><th>Model</th><th class="r">Req.</th><th class="r">Input</th><th class="r">Output</th><th class="r">Cache</th><th class="r">AIC</th></tr></thead><tbody>${models}</tbody></table>` : ""}`, "gh aw logs");
+}
+
+function detectionSection(r) {
+  const job = r.jobs?.find((j) => j.name === "detection");
+  const ran = Boolean(job?.startedAt) && job.conclusion !== "skipped";
+  const audit = r.audit;
+  const v = ran ? r.detection : null;
+  const verdict = v ? ([v.promptInjection && "prompt injection", v.secretLeak && "secret leak", v.maliciousPatch && "malicious patch"].filter(Boolean)) : null;
+  const verdictHtml = !ran ? `<span class="muted">Not run${r.status === "completed" ? ": the run stopped before threat detection" : " yet"}</span>`
+    : !v ? '<span class="muted">Not reported</span>'
+    : verdict.length ? `<span style="color:var(--red);font-weight:600">Threat detected: ${esc(verdict.join(", "))}</span>`
+      : `<span style="color:var(--green);font-weight:600">No threats</span> <span class="muted">(prompt injection no · secret leak no · malicious patch no)</span>`;
+  const model = audit?.status === "ok" ? `<span class="mono">${esc(audit.value?.detectionModel ?? "—")}</span>${audit.value?.detectionRequests ? ` <span class="muted">(${audit.value.detectionRequests} requests)</span>` : ""}`
+    : audit?.status === "collecting" ? '<span class="muted">Loading from gh aw audit…</span>' : `<span class="muted">${esc(audit?.error ?? audit?.note ?? "Not available")}</span>`;
+  return sec("Threat detection", kv([
+    ["Detection job", job ? `${runBadge({ status: job.status, conclusion: job.conclusion })} <span class="muted num">${dur(job.durationMs)}</span>` : '<span class="muted">No detection job</span>'],
+    ["Verdict", verdictHtml],
+    ["Model", model],
+  ]), "Actions jobs · gh aw logs · gh aw audit");
+}
+
+function safeOutputsSection(r) {
+  const list = r.safeOutputs;
+  if (!list) return sec("Safe outputs applied", `<div class="muted small">${r.status === "completed" ? "Not collected yet." : "Applied after threat detection passes."}</div>`, "gh aw logs");
+  if (!list.length) return sec("Safe outputs applied", `<div class="muted small">None.</div>`, "gh aw logs");
+  const NAME = { create_issue: "Create issue", create_pull_request: "Create pull request", add_labels: "Add labels", remove_labels: "Remove labels", add_comment: "Add comment", dispatch_workflow: "Dispatch workflow", noop: "No-op", report_incomplete: "Report incomplete" };
+  const rows = list.map((s) => {
+    const isIssueFallback = s.type === "create_pull_request" && (s.fallback || /\/issues\/\d+/.test(s.url ?? ""));
+    const target = s.url ? ext(s.url, s.number ? `#${s.number}` : "link") : s.number ? `#${s.number}` : "";
+    return `<tr><td>${esc(NAME[s.type] ?? s.type)}${isIssueFallback ? ' <span class="xs" style="color:var(--amber)">fell back to an issue</span>' : ""}</td><td>${target}</td><td>${badge(s.status ?? "unknown", toneOfStatus(s.status))}</td></tr>`;
+  }).join("");
+  return sec("Safe outputs applied", `<table><tbody>${rows}</tbody></table>`, "gh aw logs");
+}
+
+function toolsSection(r) {
+  const a = r.audit;
+  if (!a) return "";
+  if (a.status !== "ok") return sec("Tool calls", `<div class="muted small">${a.status === "collecting" ? "Loading from gh aw audit (about 20s, cached per run)…" : esc(a.error ?? a.note ?? "Not available")}</div>`, "gh aw audit");
+  const v = a.value;
+  const total = v.tools.reduce((s, t) => s + t.calls, 0);
+  const tools = v.tools.slice(0, 10).map((t) => `<tr><td class="mono">${esc(t.name)}</td><td class="r num">${t.calls}</td></tr>`).join("");
+  return sec("Tool calls", `${kv([
+    ["Total", `<span class="num">${total}</span> across ${v.tools.length} tools${v.turns != null ? ` · ${v.turns} turn${v.turns === 1 ? "" : "s"}` : ""}`],
+    v.firewall ? ["Network", `<span class="num">${v.firewall.allowed ?? "—"}</span> allowed · <span class="num">${v.firewall.blocked ?? "—"}</span> blocked by the firewall`] : null,
+    v.mcp ? ["MCP servers", `${v.mcp.servers ?? "—"} · ${v.mcp.failed ?? 0} failed · ${v.mcp.errors ?? 0} errors`] : null,
+  ])}${tools ? `<table style="margin-top:6px"><thead><tr><th>Tool</th><th class="r">Calls</th></tr></thead><tbody>${tools}</tbody></table>` : ""}${v.keyFindings?.length ? `<div class="xs muted" style="margin-top:6px">gh aw audit notes: ${esc(v.keyFindings.map((k) => `${k.title} (${k.severity})`).join(" · "))}</div>` : ""}`, "gh aw audit");
+}
+
+function timelineSection(r) {
+  if (!r.jobs?.length) return sec("Step timeline", `<div class="muted small">${r.jobsState === "unavailable" ? "Step status unavailable." : "No jobs reported yet."}</div>`, "Actions jobs API");
+  const jobs = r.jobs.map((j) => {
+    const open = j.status === "in_progress" || j.conclusion === "failure";
+    const steps = j.steps.map((s) => `<li><span>${runBadge({ status: s.status, conclusion: s.conclusion }).replace("Succeeded", "Done")}</span><span class="ellipsis" title="${esc(s.name)}">${esc(s.name)}</span><span class="r num muted">${s.startedAt ? dur(s.durationMs) : ""}</span></li>`).join("");
+    return `<details class="job"${open ? " open" : ""}><summary><b>${esc(JOB_LABEL[j.name] ?? j.name)}</b> ${runBadge({ status: j.status, conclusion: j.conclusion })} <span class="muted num" style="margin-left:auto">${j.startedAt ? `${clock(j.startedAt)} · ${dur(j.durationMs)}` : "not started"}</span></summary><ul class="steps">${steps}</ul></details>`;
+  }).join("");
+  return sec("Step timeline", jobs, "Actions jobs API");
+}
+
+function drawerRunHtml(id) {
+  const r = drawerRun;
+  const base = state.runs[id];
+  if (!r && !base) return `<div class="skel">Loading run ${esc(id)}…</div>`;
+  if (r?.error) return `<div class="state-msg"><b>Run details unavailable.</b> ${esc(r.error)}</div>`;
+  const run = r ?? base;
+  const kindName = { worker: "Worker", intake: "Intake", assessment: "Assessment", "stack-ci": "Stack CI trigger", reset: "Reset" }[run.kind] ?? run.workflow;
+  $("drawer-title").textContent = `${kindName} run ${run.id}`;
+  const andon = run.andon ? `<div class="dsec"><div class="andon"><b>Stopped${run.andon.step ? ` at ${esc(run.andon.step)}` : ""}.</b> ${esc(run.andon.text)}<div class="xs muted" style="margin-top:4px">Source: ${esc(run.andon.source)}</div></div></div>` : "";
+  // A publish run takes seconds; say when the analysis it publishes actually ran.
+  const rep = r?.report;
+  const plain = run.kind === "stack-ci" || run.kind === "reset" || r?.publishesReport;
+  const overview = sec("Run", kv([
+    ["Status", runBadge(run)],
+    ["Workflow", esc(run.workflow)],
+    run.issue ? ["Issue", `<a href="#" data-open="item:${run.issue}">#${run.issue}</a> <span class="muted">matched by ${esc(run.issueVia)}</span>`] : null,
+    run.outcome ? ["Outcome", esc(run.outcome.text)] : null,
+    rep ? ["What ran", `Published the committed ${esc(rep.tool)} (${esc(rep.plugin)}) report as the artifact. No analysis and no model ran in this run.${rep.analysisStart ? ` The analysis ran ${esc(dateTime(rep.analysisStart))}${rep.analysisEnd ? `–${esc(clock(rep.analysisEnd))}` : ""}, before this run.` : ""}`] : null,
+    run.kind === "stack-ci" ? ["What ran", "CI plumbing: after a successful worker run, pushes an empty commit to stacked parts after the first that have no CI yet. No model ran."] : null,
+    run.dispatchedBy ? ["Dispatched by", `<a href="#" data-open="run:${run.dispatchedBy}">run ${run.dispatchedBy}</a> <span class="muted">(gh-aw lineage)</span>`] : null,
+    ["Created", `${esc(dateTime(run.createdAt))}`],
+    ["Waiting for runner", `<span class="num">${dur(run.waitMs)}</span>`],
+    ["Active (jobs)", `<span class="num">${dur(run.activeMs)}</span>`],
+    ["Wall clock", `<span class="num">${dur(run.durationMs)}</span>${run.status !== "completed" ? " so far" : ""}`],
+    ["Links", `${ext(run.url, "Open run on GitHub")}${plain ? "" : ` · <span class="mono xs">gh aw audit ${run.id}</span>`}`],
+  ]));
+  if (!r) return andon + overview + `<div class="skel">Loading jobs, steps and gh-aw data…</div>`;
+  if (plain) return andon + overview + sec("Model, tokens and AI credits", `<div class="muted small">None: a plain GitHub Actions workflow with no agent, so no tokens or AI credits.</div>`) + timelineSection(run);
+  return andon + overview + usageSection(run.usage, run) + detectionSection(run) + safeOutputsSection(run) + toolsSection(run) + timelineSection(run);
+}
+
+const HOP = { finding: ["Finding", "teal"], intake: ["Intake", "gray"], issue: ["Issue", "amber"], worker: ["Worker", "blue"], pr: ["PR", "purple"], "ci-trigger": ["CI trigger", "gray"] };
+function trailModel(r) {
+  if (r.model) return `<span class="mono">${esc(r.model)}</span>${r.effort ? ` · effort ${esc(r.effort)}` : ""}`;
+  return { running: "model reported after the run", "no-agent": "agent did not run", unavailable: "gh aw logs unavailable" }[r.usageState] ?? "model pending (gh aw logs)";
+}
+function trailSpend(r, shared) {
+  const cap = r.capPct != null ? `<div class="xs muted num" title="Per-run cap from the workflow's max-ai-credits">${Math.round(r.capPct)}% of ${r.cap} AIC cap</div>`
+    : r.cap ? `<div class="xs muted num">cap ${r.cap} AIC/run</div>` : "";
+  if (r.aic != null) return `<b class="num">${aic(r.aic)}</b>${shared ? " <span class=\"muted\">shared</span>" : ""}<div class="xs muted num">${compact(r.tokens)} tok</div>${cap}`;
+  if (r.usageState === "no-agent") return `<span class="muted">no tokens</span>${cap}`;
+  if (r.usageState === "running") return `<span class="muted">after run</span>${cap}`;
+  return r.usageState ? `<span class="muted">pending</span>${cap}` : '<span class="muted">—</span>';
+}
+function trailWhen(r, label) {
+  if (!r.at) return '<span class="muted">—</span>';
+  const span = r.endAt ? `${clock(r.at)} → ${clock(r.endAt)}` : `${label ? `${label} ` : ""}${clock(r.at)}`;
+  const running = r.status && r.status !== "completed" && ["intake", "worker"].includes(r.hop);
+  return `<span class="num">${span}</span>${r.durationMs != null ? `<div class="xs muted num">${dur(r.durationMs)}${running ? " so far" : ""}</div>` : ""}`;
+}
+// The tool's recommendation, as the assessment states it.
+function recText(rec) {
+  if (!rec) return "";
+  if (rec.kind === "framework") return `retarget ${rec.from ? `${rec.from} → ` : "to "}${rec.to}`;
+  if (!rec.toId) return "";
+  const target = `${rec.toId}${rec.toVersion ? ` ${rec.toVersion}` : ""}`;
+  return rec.toId.toLowerCase() === rec.id.toLowerCase() ? `${rec.id} ${rec.from ?? ""} → ${rec.toVersion ?? "newer"}`.replace(/\s+/g, " ") : `replace ${rec.id}${rec.from ? ` ${rec.from}` : ""} with ${target}`;
+}
+// Delivered versus recommended, from the PR diff. A divergence stays visible.
+function deliveryHtml(d) {
+  if (!d) return "";
+  if (d.matches) return `<div class="xs">Delivered as recommended: <span class="mono">${esc(d.delivered)}</span>${d.note ? ` <span class="muted">(${esc(d.note)})</span>` : ""}</div>`;
+  return `<div class="xs divergence"><b>Differs from tool:</b> tool <span class="mono">${esc(d.tool)}</span> → delivered <span class="mono">${esc(d.delivered)}</span>, ${d.reason ? esc(d.reason) : "no recorded reason (check the PR)"}</div>`;
+}
+function trailRow(r, item) {
+  const [name, tone] = HOP[r.hop];
+  const open = r.runId ? `run:${r.runId}` : r.hop === "pr" ? `pr:${r.number}` : r.hop === "finding" && r.key && r.inAssessment ? `finding:${r.key}` : null;
+  const step = `<span class="hop t-${tone}"></span>${open ? `<a href="#" data-open="${esc(open)}">${name}</a>` : name}`;
+  let record = "", spend = '<span class="muted">—</span>', when = trailWhen(r), result = "";
+  if (r.hop === "finding") {
+    record = r.key ? `${ext(r.url, `<span class="mono">${esc(r.ruleId)}</span>`)} ${esc(r.rule ?? "")}<div class="xs muted mono">${esc(r.file ?? "")}</div>${recText(r.recommendation) ? `<div class="xs">Tool recommends: ${esc(recText(r.recommendation))}</div>` : ""}` : '<span class="muted">No finding key</span>';
+    when = r.at ? `<span class="num">analyzed ${esc(dateTime(r.at))}</span>` : when;
+    result = !r.key ? "" : r.inAssessment ? badge(r.severity, SEV_TONE[r.severity] ?? "gray") : badge("Not in current assessment", "gray");
+  } else if (r.hop === "intake") {
+    if (!r.runId) return `<tr><td>${step}</td><td colspan="4" class="muted">Intake run not in view</td></tr>`;
+    record = `${ext(r.url, `Run ${r.runId}`)}${r.sharedBy ? ` <span class="muted">· created ${r.sharedBy} issue${r.sharedBy === 1 ? "" : "s"}</span>` : ""}<div class="xs muted">${trailModel(r)}</div>`;
+    spend = trailSpend(r, true);
+    result = runBadge(r);
+  } else if (r.hop === "issue") {
+    const [text, stone, live] = STAGE[r.stage] ?? ["Unknown", "gray"];
+    record = `${ext(r.url, `#${r.number}`)} ${esc(item.title)}`;
+    when = trailWhen(r, "opened");
+    result = badge(text, stone, live);
+  } else if (r.hop === "worker") {
+    record = `${ext(r.url, `Run ${r.runId}`)}<div class="xs muted">${trailModel(r)}</div>${r.outcome ? `<div class="xs">${esc(r.outcome)}</div>` : ""}`;
+    spend = trailSpend(r, false);
+    result = runBadge(r);
+  } else if (r.hop === "pr") {
+    const pr = { state: r.state, ci: r.ci, size: r.size, overBudget: r.overBudget };
+    // The check badges follow, so the first badge is the PR's lifecycle, not its CI state.
+    const life = pr.state === "OPEN" ? (pr.ci.state === "passed" ? ["Awaiting review", "purple"] : ["Open", "teal"]) : [prStateText(pr), prTone(pr)];
+    record = `${ext(r.url, `#${r.number}`)} ${r.of > 1 ? `part ${r.position} of ${r.of}` : "single PR"}${r.finding ? `<div class="xs muted mono">${esc(r.finding)}</div>` : ""}<div class="xs num" style="color:var(--${r.overBudget ? "red" : "muted"})">${r.changed} / ${r.budget} changed lines${r.overBudget ? " (over budget)" : ""}</div>${deliveryHtml(r.delivery)}`;
+    when = trailWhen(r, "opened");
+    result = `${badge(life[0], life[1])}<div style="margin-top:3px;display:flex;gap:4px;flex-wrap:wrap">${ext(r.ci.url, checkBadge(r.ci.state, "CI"))}${ext(r.size.url, checkBadge(r.size.state, "Size"))}</div>`;
+  } else if (r.hop === "ci-trigger") {
+    // Plain Actions plumbing (no agent): spend stays "—", never zero.
+    record = `${ext(r.url, `Run ${r.runId}`)} <span class="muted">${esc(state.config.workflows.stackCi)}</span><div class="xs muted">${esc(r.text)}</div>`;
+    result = runBadge(r);
+  }
+  return `<tr><td>${step}</td><td>${record}</td><td class="r">${spend}</td><td>${when}</td><td>${result}</td></tr>`;
+}
+
+function drawerItemHtml(n) {
+  const i = state.items.items.find((x) => x.number === Number(n));
+  if (!i) {
+    $("drawer-title").textContent = `Issue #${n}`;
+    return `<div class="state-msg">Issue #${esc(n)} is not part of the current cycle.</div>`;
+  }
+  $("drawer-title").textContent = `Issue #${i.number}: ${i.title}`;
+  const [text, tone, live] = STAGE[i.stage] ?? ["Unknown", "gray"];
+  const t = i.totals;
+  const intake = i.evidence.find((r) => r.hop === "intake" && r.runId);
+  const totals = `<div class="totals">
+      <div><div class="v">${t.aic != null ? aic(t.aic) : "—"} <span class="small muted">AIC</span></div><div class="xs muted">${t.workerRuns ? `${t.measuredRuns} of ${t.workerRuns} worker run${t.workerRuns === 1 ? "" : "s"} measured` : "no worker run yet"}</div></div>
+      <div><div class="v">${t.tokens != null ? compact(t.tokens) : "—"}</div><div class="xs muted">tokens: input + output + cache</div></div>
+      <div><div class="v">${dur(t.wallClockMs)}</div><div class="xs muted">wall clock, issue opened → ${t.open ? "now (still open)" : "done"}</div></div>
+    </div>
+    <div class="xs muted" style="margin-top:6px">Worker runs only.${intake?.aic != null ? (intake.sharedBy > 1 ? ` The intake run ${intake.runId} (${aic(intake.aic)} AIC) is shared by the ${intake.sharedBy} issues it created and is not included.` : ` The intake run ${intake.runId} (${aic(intake.aic)} AIC) is counted under Intake, not here.`) : ""} Unmeasured runs are excluded, never estimated.</div>`;
+  const trail = `<table class="trail"><colgroup><col class="c-step"><col><col class="c-aic"><col class="c-when"><col class="c-result"></colgroup><thead><tr><th>Step</th><th>Record</th><th class="r">AIC</th><th>When</th><th>Result</th></tr></thead><tbody>${i.evidence.map((r) => trailRow(r, i)).join("")}</tbody></table>`;
+  return sec("Item total", totals, "gh aw logs · Actions")
+    + sec("Evidence trail", trail, "markers · gh-aw safe outputs · Actions · checks")
+    + sec("Work item", kv([
+      ["Stage", badge(text, tone, live)],
+      ["Contract", i.marker ? `aw-factory marker v1 · cycle <span class="mono">${esc(i.marker.cycle ?? "—")}</span>` : `${markerTag(i.markerStatus)} <span class="muted">${esc(MARKER_TIP[i.markerStatus.state] ?? "")}</span>`],
+      ["Findings", i.findings.length ? i.findings.map((k) => `<span class="mono">${esc(k)}</span>`).join("<br>") : '<span class="muted">none</span>'],
+      ["Lead time", i.leadTimeMs != null ? `<span class="num">${dur(i.leadTimeMs)}</span> issue → first PR` : "—"],
+      ["Time in queue", `<span class="num">${dur(i.queueWaitMs)}</span> issue → first worker run`],
+      ["Labels", i.labels.map((l) => `<span class="tag">${esc(l)}</span>`).join(" ")],
+    ]));
+}
+
+function drawerPrHtml(n) {
+  let pr = null, stack = null;
+  for (const s of state.stacks.stacks) { const p = s.prs.find((x) => x.number === Number(n)); if (p) { pr = p; stack = s; } }
+  $("drawer-title").textContent = `Pull request #${n}`;
+  if (!pr) return `<div class="state-msg">PR #${esc(n)} is not part of the current cycle.</div>`;
+  const checks = [...pr.ci.checks, ...pr.size.checks].map((c) => `<tr><td>${esc(c.name)}${c.workflow ? `<div class="xs muted">${esc(c.workflow)}</div>` : ""}</td><td>${checkBadge(c.state, "")}</td><td class="num muted">${c.startedAt ? dur(Date.parse(c.completedAt ?? new Date().toISOString()) - Date.parse(c.startedAt)) : ""}</td><td>${ext(c.url, "log")}</td></tr>`).join("");
+  return sec("Pull request", kv([
+    ["Title", `${ext(pr.url, `#${pr.number}`)} ${esc(pr.title)}`],
+    ["State", badge(prStateText(pr), prTone(pr))],
+    ["Issue", pr.issue ? `<a href="#" data-open="item:${pr.issue}">#${pr.issue}</a> <span class="muted">matched by ${esc(pr.issueVia)}</span>` : '<span class="muted">none</span>'],
+    ["Stack", stack.stacked ? `Part ${pr.position} of ${stack.of} · base <span class="mono">${esc(pr.base)}</span> · head <span class="mono">${esc(pr.head)}</span>` : `Single PR · base <span class="mono">${esc(pr.base)}</span> · head <span class="mono">${esc(pr.head)}</span>`],
+    ["Size", `<b class="num" style="${pr.overBudget ? "color:var(--red)" : ""}">${pr.changed} / ${pr.budget}</b> changed lines (+${pr.additions} −${pr.deletions})${pr.overBudget ? " · over budget" : ""}`],
+    ["Contract", pr.marker ? `aw-factory marker v1${pr.finding ? ` · implements <span class="mono">${esc(pr.finding)}</span>` : ""}` : `${markerTag(pr.markerStatus)} <span class="muted">${esc(MARKER_TIP[pr.markerStatus.state] ?? "")}</span>`],
+    ["Opened", esc(dateTime(pr.createdAt))],
+    pr.mergedAt ? ["Merged", esc(dateTime(pr.mergedAt))] : null,
+  ])) + sec("Checks", checks ? `<table><tbody>${checks}</tbody></table>` : '<div class="muted small">No CI or size checks reported yet.</div>', "PR status checks");
+}
+
+const STATION_ABOUT = {
+  assessment: "GitHub Copilot modernization assesses the code for the target framework and lists findings with severity.",
+  intake: "An agentic workflow turns assessment findings into at most three issues per run, skips findings that already have issues, and dispatches one worker per issue.",
+  queue: "Issues labeled aw:queued wait here for a worker. A work-in-progress limit caps how many workers run at once.",
+  worker: "Each worker run is an agent (implement and validate), then threat detection on its output, then safe outputs that open the PR or stack. Runs for different issues proceed in parallel.",
+  pr: "Factory pull requests stay within the changed-line budget; larger work becomes a stack. This station holds PRs whose checks have not started.",
+  ci: "Deterministic checks validate every PR: the build and tests, plus the PR size check against the budget.",
+  review: "Green PRs wait for a human. Nothing auto-merges.",
+};
+function drawerStationHtml(id) {
+  const s = state.stations.find((x) => x.id === id);
+  if (!s) return "";
+  $("drawer-title").textContent = `${s.name} station`;
+  const [text, tone, live] = STATION[s.status] ?? STATION.idle;
+  const items = state.items.items.filter((i) => i.station === id);
+  const runs = Object.values(state.runs).filter((r) => r.kind === id);
+  const itemList = items.length ? `<table><tbody>${items.map((i) => `<tr class="click" data-open="item:${i.number}"><td>#${i.number} ${esc(i.title)}</td><td>${badge(...(STAGE[i.stage] ?? ["Unknown", "gray"]))}</td></tr>`).join("")}</tbody></table>` : '<div class="muted small">No items at this station.</div>';
+  const runList = runs.length ? `<table><tbody>${runs.map((r) => `<tr class="click" data-open="run:${r.id}"><td>Run ${r.id}${r.issue ? ` · #${r.issue}` : ""}<div class="xs muted">${esc(r.outcome?.text ?? dateTime(r.createdAt))}</div></td><td>${runBadge(r)}</td><td class="r num muted">${dur(r.durationMs)}</td></tr>`).join("")}</tbody></table>` : "";
+  return sec("Station", `<p class="small" style="margin:0 0 8px">${esc(STATION_ABOUT[id])}</p>` + kv([
+    ["Status", `${badge(text, tone, live)} ${esc(s.statusText)}`],
+    ["Work in progress", `<span class="num">${s.wip}</span>`],
+    ["Active time", `<span class="num">${s.activeMs == null ? "—" : dur(s.activeMs)}</span> <span class="muted">machines working, this cycle</span>`],
+    ["Waiting time", `<span class="num">${s.waitingMs == null ? "—" : dur(s.waitingMs)}</span> <span class="muted">queued for a runner, worker or human</span>`],
+  ])) + (s.andons.length ? sec("Andon", s.andons.map((a) => `<div class="andon" style="margin-bottom:6px">${esc(a.text)}<div class="xs muted">${esc(a.source)}${a.url ? ` · ${ext(a.url, "open")}` : ""}</div></div>`).join("")) : "")
+    + (runList ? sec("Runs this cycle", runList) : "") + sec("Items here", itemList);
+}
+
+function drawerFindingHtml(key) {
+  const f = state.assessment.data?.findings.find((x) => x.key === key);
+  $("drawer-title").textContent = "Assessment finding";
+  if (!f) return `<div class="state-msg">Finding not in the current assessment.</div>`;
+  return sec("Finding", kv([
+    ["Key", `<span class="mono">${esc(f.key)}</span>`],
+    ["Severity", badge(f.severity, SEV_TONE[f.severity] ?? "gray")],
+    ["Rule", `${esc(f.label)} <span class="mono muted">${esc(f.ruleId)}</span>`],
+    ["Project", esc(f.project)],
+    ["Detail", esc(f.detail)],
+    f.effort != null ? ["Effort", `${f.effort} story point${f.effort === 1 ? "" : "s"}`] : null,
+    ["Issue", f.issue ? `<a href="#" data-open="item:${f.issue}">#${f.issue}</a>` : '<span class="muted">No issue in this cycle yet</span>'],
+    f.helpUrl ? ["Guidance", ext(f.helpUrl, "Rule documentation")] : null,
+  ]), esc(state.assessment.data.sourceLabel));
+}
+
+function renderDrawer() {
+  if (!drawer || !state) return;
+  const [type, ...rest] = drawer.split(":");
+  const id = rest.join(":");
+  const html = type === "run" ? drawerRunHtml(Number(id)) : type === "item" ? drawerItemHtml(id) : type === "pr" ? drawerPrHtml(id)
+    : type === "station" ? drawerStationHtml(id) : type === "finding" ? drawerFindingHtml(id) : "";
+  const body = $("drawer-body");
+  $("drawer").classList.toggle("wide", type === "item");
+  const scroll = body.scrollTop;
+  setHTML(body, html);
+  body.scrollTop = scroll;
+}
+
+// ------------------------------------------------------------ refresh loop
+function render() {
+  if (!state) { renderNotice(); return; }
+  renderHeader(); renderSummary(); renderPolicy(); renderNotice(); renderNowbar(); renderFlow(); renderLanes(); renderStacks(); renderItems();
+  renderAssessment(); renderUsage(); renderHistory(); renderDrawer();
+}
+
+async function refresh(force) {
+  clearTimeout(refreshTimer);
+  const btn = $("refresh");
+  btn.disabled = true; btn.textContent = "Refreshing…";
+  try {
+    const res = await fetch(`api/state${force ? "?force=1" : ""}`, { cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
+    state = await res.json(); lastOk = nowMs(); lastError = null;
+  } catch (err) {
+    lastError = err.message;
+    if (!state) setHTML($("overall"), badge("Data unavailable", "amber"));
+  } finally {
+    btn.disabled = false; btn.textContent = "Refresh";
+    render();
+    if (state) document.body.dataset.loaded = "true";
+    if (drawer?.startsWith("run:") && force) loadRun(drawer.slice(4));
+    const fast = !state || state.overall === "working" || state.usage.collector.status === "collecting" || (state.reset && state.reset.status !== "completed");
+    if (!state?.fixture) refreshTimer = setTimeout(() => refresh(false), fast ? FAST_REFRESH_MS : SLOW_REFRESH_MS);
+  }
+}
+
+document.addEventListener("click", (e) => {
+  const usageBtn = e.target.closest("[data-usage]");
+  if (usageBtn) { usageView = usageBtn.dataset.usage; renderUsage(); return; }
+  const laneBtn = e.target.closest("[data-lanes]");
+  if (laneBtn) { laneView = laneBtn.dataset.lanes; renderLanes(); return; }
+  if (e.target.closest("a[href]:not([href='#'])")) return;
+  const el = e.target.closest("[data-open]");
+  if (el) { e.preventDefault(); openDrawer(el.dataset.open, el); }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && drawer) { closeDrawer(); return; }
+  const el = e.target.closest?.("[data-open]");
+  if (el && (e.key === "Enter" || e.key === " ") && el.tagName !== "A") { e.preventDefault(); openDrawer(el.dataset.open, el); }
+});
+$("drawer-close").addEventListener("click", closeDrawer);
+// The signals block pins directly under the header, whatever height the header has.
+new ResizeObserver(([entry]) => document.documentElement.style.setProperty("--head-h", `${entry.target.offsetHeight}px`)).observe(document.querySelector("header"));
+$("scrim").addEventListener("click", closeDrawer);
+$("refresh").addEventListener("click", () => refresh(true));
+$("reset").addEventListener("click", () => {
+  $("reset-repo").textContent = state?.repo ?? "the demo repository";
+  $("reset-workflow").textContent = state?.config.workflows.reset ?? "AW Demo: Reset";
+  $("reset-restart").checked = false;
+  resetFlow = { phase: "start" };
+  renderResetDialog();
+  $("reset-dialog").showModal();
+});
+
+// ------------------------------------------------------------ reset: dry-run preview, then confirm
+const RESET_POLL_MS = 3000, RESET_SLOW_MS = 45000;
+let resetFlow = { phase: "start" }, resetTimer = null;
+const resetFetch = (path, init = {}) => fetch(path, { ...init, cache: "no-store", headers: { "Content-Type": "application/json", "X-AW-Reset-Token": RESET_TOKEN, ...(init.headers ?? {}) } });
+const PLAN_LABELS = [["runs", "runs to cancel"], ["prs", "PRs to close"], ["branches", "branches to delete"], ["issues", "issues to close"], ["deletedIssues", "issues to delete", true], ["archived", "items to archive"], ["reports", "failure-report actions"], ["assessment", "assessment output to remove", true]];
+function renderResetDialog() {
+  const f = resetFlow;
+  const runLink = f.url ? ext(f.url, `dry run ${f.runId}`) : "the dry run";
+  let html = "";
+  if (f.phase === "start") {
+    html = `<ul class="small"><li>Cancels the cycle's queued and running intake and worker runs</li><li>Closes the factory's PRs and deletes their branches</li><li>Closes the factory's issues and relabels them <span class="mono">aw-demo-archived</span></li></ul>`;
+  } else if (f.phase === "dispatching") {
+    html = `<p class="small">${badge("Starting dry run", "blue", true)}</p>`;
+  } else if (f.phase === "waiting") {
+    const finished = f.status === "completed";
+    const problem = f.planError ?? f.lastError;
+    const slow = !finished && !problem && Date.now() - f.startedAt > RESET_SLOW_MS;
+    const label = finished ? "Reading the plan" : f.status === "in_progress" ? "Dry run running" : "Dry run queued";
+    html = `<p class="small">${badge(label, "blue", true)} ${runLink} · ${dur(Date.now() - f.startedAt)}</p>`
+      + (problem ? `<p class="small" style="color:var(--red)">${esc(problem)}. Retrying every ${RESET_POLL_MS / 1000}s; open ${runLink} to read its plan directly.</p>` : "")
+      + (slow ? `<p class="small" style="color:var(--amber)">Taking longer than usual (runner queue). Still checking every ${RESET_POLL_MS / 1000}s; open ${runLink} to follow it.</p>` : "");
+  } else if (f.phase === "ready") {
+    const c = f.plan.counts;
+    // Rows marked optional (the assessment output) appear only when the plan includes them.
+    const cells = PLAN_LABELS.filter(([k, , optional]) => !optional || c[k] > 0);
+    html = `<p class="small">${badge("Plan ready", "green")} from ${runLink} · nothing has changed yet</p>`
+      + (f.plan.nothing ? `<p class="small"><b>Nothing to reset:</b> the demo is already in its starting state.</p>`
+        : `<div class="plan">${cells.map(([k, label]) => `<div><div class="v">${c[k] ?? 0}</div><div class="xs muted">${label}</div></div>`).join("")}</div>
+           <details><summary class="small">All ${f.plan.actions.length} planned actions</summary><ol class="plan-list">${f.plan.actions.map((a) => `<li>${esc(a.text)}</li>`).join("")}</ol></details>`)
+      + `<p class="small">Afterwards: <b>${$("reset-restart").checked ? "restart intake (a new cycle starts)" : "no restart (the factory stays idle)"}</b></p>`;
+  } else if (f.phase === "applying") {
+    html = `<p class="small">${badge("Starting reset", "amber", true)} after reviewing ${runLink}</p>`;
+  } else if (f.phase === "applied") {
+    const w = resetWatch ?? {};
+    const done = w.status === "completed", ok = done && w.conclusion === "success";
+    const link = w.url ? ext(w.url, `reset run ${w.runId}`) : "the reset run (not found yet; see the Actions tab)";
+    const label = !done ? (w.status === "in_progress" ? "Reset running" : "Reset queued") : ok ? "Reset finished" : `Reset ${(w.conclusion ?? "ended").replace(/_/g, " ")}`;
+    html = `<p class="small">${badge(label, !done ? "amber" : ok ? "green" : "red", !done)} ${link} · ${dur((w.endedAt ?? Date.now()) - w.startedAt)}</p>`
+      + (!done ? `<p class="small">The board switches to the new cycle when this run finishes. You can close this dialog; the header keeps tracking the run.</p>`
+        : ok ? `<p class="small">Now showing ${state?.cycle.id ? `cycle <b>${esc(state.cycle.id)}</b>` : "the new cycle"}${w.restartIntake ? "; intake restarts it" : ""}. Earlier totals moved to <i>Earlier cycles</i>.</p>`
+          : `<p class="small" style="color:var(--red)">The reset did not finish. Open the run for the step that stopped; some items may already be archived.</p>`);
+  } else if (f.phase === "failed") {
+    html = `<p class="small" style="color:var(--red)"><b>Preview failed.</b> ${esc(f.error)}${f.url ? ` (${runLink})` : ""}</p>`;
+  }
+  setHTML($("reset-body"), html);
+  const locked = ["dispatching", "waiting", "applying", "applied"].includes(f.phase);
+  $("reset-preview").disabled = locked;
+  $("reset-restart").disabled = locked;
+  $("reset-preview").textContent = f.phase === "ready" || f.phase === "failed" ? "Preview again" : "Preview reset (dry run)";
+  $("reset-apply").disabled = f.phase !== "ready";
+  $("reset-cancel").textContent = f.phase === "applied" ? "Close" : "Cancel";
+}
+async function pollResetPreview() {
+  clearTimeout(resetTimer);
+  const f = resetFlow;
+  if (f.phase !== "waiting" || !$("reset-dialog").open) return;
+  try {
+    const res = await resetFetch(`api/reset/preview/${f.runId}`);
+    if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+    const p = await res.json();
+    if (resetFlow !== f) return;
+    f.status = p.status; f.url = p.url ?? f.url; f.planError = p.planError ?? null; f.lastError = null;
+    if (p.error) Object.assign(f, { phase: "failed", error: p.error });
+    else if (p.plan) Object.assign(f, { phase: "ready", plan: p.plan });
+  } catch (err) {
+    f.lastError = `Could not check the dry run: ${err.message}`;
+  }
+  renderResetDialog();
+  if (f.phase === "waiting") resetTimer = setTimeout(pollResetPreview, RESET_POLL_MS);
+}
+$("reset-preview").addEventListener("click", async () => {
+  resetFlow = { phase: "dispatching" };
+  renderResetDialog();
+  try {
+    const res = await resetFetch("api/reset", { method: "POST", body: JSON.stringify({ action: "preview" }) });
+    if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+    const { runId, url } = await res.json();
+    if (!runId) throw new Error("The dry run was dispatched but its run could not be found yet; check the Actions tab.");
+    resetFlow = { phase: "waiting", runId, url, startedAt: Date.now(), status: "queued" };
+    renderResetDialog();
+    resetTimer = setTimeout(pollResetPreview, RESET_POLL_MS);
+  } catch (err) {
+    resetFlow = { phase: "failed", error: err.message };
+    renderResetDialog();
+  }
+});
+$("reset-restart").addEventListener("change", renderResetDialog);
+// After confirm, track the applied reset run until it finishes (dialog and header),
+// then reload the board, which then shows the new cycle.
+const RESET_WATCH_MS = 4000;
+let resetWatchTimer = null;
+async function pollResetStatus() {
+  clearTimeout(resetWatchTimer);
+  const w = resetWatch;
+  if (!w || w.status === "completed") return;
+  try {
+    const res = await resetFetch(`api/reset/status/${w.runId}`);
+    if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+    const s = await res.json();
+    if (resetWatch !== w) return;
+    Object.assign(w, { status: s.status, conclusion: s.conclusion, url: s.url ?? w.url, error: null });
+    if (s.status === "completed") {
+      w.endedAt = Date.now();
+      resetMessage = s.conclusion === "success"
+        ? { text: `Reset run ${w.runId} finished. Showing the new cycle; earlier totals are under Earlier cycles.` }
+        : { error: true, text: `Reset run ${w.runId} ${s.conclusion.replace(/_/g, " ")}. Some items may already be archived; open the run for the step that stopped.` };
+      await refresh(true);
+    }
+  } catch (err) {
+    w.error = err.message;
+  }
+  renderHeader();
+  if ($("reset-dialog").open && resetFlow.phase === "applied") renderResetDialog();
+  if (w.status !== "completed") resetWatchTimer = setTimeout(pollResetStatus, RESET_WATCH_MS);
+}
+$("reset-apply").addEventListener("click", async () => {
+  const f = resetFlow;
+  if (f.phase !== "ready") return;
+  const restartIntake = $("reset-restart").checked;
+  f.phase = "applying";
+  renderResetDialog();
+  try {
+    const res = await resetFetch("api/reset", { method: "POST", body: JSON.stringify({ action: "apply", confirm: "reset", previewRunId: f.runId, restartIntake }) });
+    if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+    const applied = await res.json();
+    resetMessage = { text: `Reset dispatched after reviewing dry run ${f.runId}.` };
+    if (applied.runId) {
+      resetWatch = { runId: applied.runId, url: applied.url, status: "queued", conclusion: null, startedAt: Date.now(), restartIntake };
+      f.phase = "applied";
+      renderResetDialog();
+      render();
+      pollResetStatus();
+    } else {
+      resetMessage = { text: `Reset dispatched after reviewing dry run ${f.runId}; its run is not listed yet. The header shows it once it appears.` };
+      $("reset-dialog").close("applied");
+      setTimeout(() => refresh(true), 5000);
+      render();
+    }
+  } catch (err) {
+    Object.assign(f, { phase: "failed", error: `Reset could not be started: ${err.message}` });
+    renderResetDialog();
+  }
+});
+$("reset-dialog").addEventListener("close", () => { clearTimeout(resetTimer); });
+setInterval(() => {
+  if (!state) return;
+  renderHeader(); renderLanes();
+  if ($("reset-dialog").open && resetFlow.phase === "applied") renderResetDialog();
+}, TICK_MS);
+window.addEventListener("hashchange", () => {
+  const target = decodeURIComponent(location.hash.slice(1));
+  if (target && target !== drawer) openDrawer(target);
+  else if (!target && drawer) closeDrawer();
+});
+refresh(false).then(() => { if (location.hash.length > 1) openDrawer(decodeURIComponent(location.hash.slice(1))); });
+</script>
+</body>
+</html>
