@@ -1,0 +1,298 @@
+name: "Security Factory: Reset"
+run-name: "Security Factory: Reset (${{ inputs.dry_run && 'dry run' || 'apply' }}${{ !inputs.dry_run && inputs.restart_intake && ' + restart' || '' }})"
+
+# Returns the demo to its starting state so the factory can run again from
+# scratch: cancels factory runs, takes Copilot off the Dependabot alerts the
+# factory assigned, closes factory PRs and deletes their branches, archives
+# factory issues (closed, relabeled aw-demo-archived), and opens an auto-merging
+# PR that puts the app code back to the juice-shop-baseline tag, so the alerts
+# the factory fixed reopen. .github/, sec-factory/ and the repo docs are kept.
+# A dry run (the default) lists every change in the run summary and changes
+# nothing. Every step reads the current state, so rerunning is safe.
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "List what would change without changing anything"
+        type: boolean
+        default: true
+      restart_intake:
+        description: "After an applied reset, wait for the baseline PR to merge and CodeQL to rescan main, then run Security Factory: Intake"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sec-reset
+  cancel-in-progress: false
+
+jobs:
+  reset:
+    name: Reset
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # Writes made with GITHUB_TOKEN don't start workflows, so the reset PR
+      # would never get its required checks. Every write uses FACTORY_TOKEN.
+      GH_TOKEN: ${{ secrets.FACTORY_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      DRY_RUN: ${{ inputs.dry_run }}
+      RESTART_INTAKE: ${{ inputs.restart_intake }}
+      EXPECTED_REPO: spboyer/juice-shop-aw-demo
+      BASELINE_TAG: juice-shop-baseline
+    steps:
+      - name: Check the repository and token
+        run: |
+          set -euo pipefail
+          if [ "${GH_REPO,,}" != "$EXPECTED_REPO" ]; then
+            echo "::error::Refusing to reset $GH_REPO; this workflow only resets $EXPECTED_REPO."
+            exit 1
+          fi
+          if [ -z "$GH_TOKEN" ]; then echo "::error::The FACTORY_TOKEN secret is not set."; exit 1; fi
+          echo "## Security Factory reset: $([ "$DRY_RUN" = "false" ] && echo "applied" || echo "dry run (nothing changed)")" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Cancel runs, unassign Copilot, close PRs, archive issues
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          github-token: ${{ secrets.FACTORY_TOKEN }}
+          script: |
+            const DEMO_LABEL = "aw-demo";
+            const ARCHIVED_LABEL = "aw-demo-archived";
+            const STATE_LABELS = [DEMO_LABEL, "aw:queued", "aw:pr-opened", "aw:blocked"];
+            const FACTORY_WORKFLOWS = ["sec-intake.lock.yml", "sec-fix.yml", "sec-sync.yml"];
+            const isCopilot = (login) => /copilot/i.test(login ?? "");
+            const labelNames = (item) => item.labels.map((l) => (typeof l === "string" ? l : l.name));
+
+            const dryRun = process.env.DRY_RUN !== "false";
+            const { owner, repo } = context.repo;
+            const { data: repoInfo } = await github.rest.repos.get({ owner, repo });
+            const protectedRefs = new Set([repoInfo.default_branch, "main"]);
+            const plan = [];
+            const act = async (description, fn) => {
+              plan.push(description);
+              core.info(`${dryRun ? "[dry run] " : ""}${description}`);
+              if (!dryRun) await fn();
+            };
+
+            // 1. Factory runs.
+            for (const workflow_id of FACTORY_WORKFLOWS) {
+              for (const status of ["queued", "in_progress", "waiting"]) {
+                const runs = await github.paginate(github.rest.actions.listWorkflowRuns,
+                  { owner, repo, workflow_id, status, per_page: 100 });
+                for (const run of runs) {
+                  await act(`Cancel ${run.name} run ${run.id} (${status})`,
+                    () => github.rest.actions.cancelWorkflowRun({ owner, repo, run_id: run.id }));
+                }
+              }
+            }
+
+            const items = await github.paginate(github.rest.issues.listForRepo,
+              { owner, repo, labels: DEMO_LABEL, state: "all", per_page: 100 });
+            const issues = items.filter((i) => !i.pull_request);
+            const prs = items.filter((i) => i.pull_request);
+
+            // 2. Copilot on Dependabot alerts. Security Factory: Fix skips the assignment
+            // when Copilot is already assigned, so a stale one would stall the next cycle.
+            const alertsOf = (issue) => {
+              const body = issue.body ?? "";
+              const marker = /^<!--\s*aw-factory\s+(\{.*\})\s*-->/m.exec(body);
+              let parsed = null;
+              try { parsed = marker ? JSON.parse(marker[1]) : null; } catch { parsed = null; }
+              const route = parsed?.route ?? /^Route:\s*(\S+)/m.exec(body)?.[1]
+                ?? (labelNames(issue).includes("aw-route:copilot") ? "copilot" : null);
+              if (route !== "copilot") return [];
+              const line = /^Alerts:\s*(.*)$/m.exec(body)?.[1] ?? "";
+              const numbers = [...(parsed?.alerts ?? []), ...(line.match(/\d+/g) ?? [])].map(Number);
+              return [...new Set(numbers.filter(Number.isInteger))];
+            };
+            const alertPath = "/repos/{owner}/{repo}/dependabot/alerts/{alert_number}";
+            const seen = new Set();
+            for (const issue of issues) {
+              for (const alert_number of alertsOf(issue)) {
+                if (seen.has(alert_number)) continue;
+                seen.add(alert_number);
+                const { data: alert } = await github.request(`GET ${alertPath}`, { owner, repo, alert_number });
+                const logins = (alert.assignees ?? []).map((a) => a.login);
+                if (!logins.some(isCopilot)) continue;
+                const keep = logins.filter((l) => !isCopilot(l));
+                await act(`Unassign Copilot from Dependabot alert #${alert_number} (issue #${issue.number})`, async () => {
+                  // An empty list clears every assignee; otherwise keep the people.
+                  await github.request(`PATCH ${alertPath}`, { owner, repo, alert_number, assignees: keep });
+                  const { data: after } = await github.request(`GET ${alertPath}`, { owner, repo, alert_number });
+                  if ((after.assignees ?? []).some((a) => isCopilot(a.login))) {
+                    throw new Error(`Dependabot alert #${alert_number} is still assigned to Copilot after the update`);
+                  }
+                });
+              }
+            }
+
+            // 3. Factory PRs and their branches, plus Copilot PRs that never got the label.
+            const closePr = async (pr, why) => {
+              if (pr.state === "open") {
+                await act(`Close PR #${pr.number}${why}`,
+                  () => github.rest.pulls.update({ owner, repo, pull_number: pr.number, state: "closed" }));
+              }
+              const branch = pr.head.ref;
+              const sameRepo = pr.head.repo?.full_name?.toLowerCase() === `${owner}/${repo}`.toLowerCase();
+              if (!sameRepo || protectedRefs.has(branch) || !/^(secfix|copilot)\//.test(branch)) return;
+              try {
+                await github.rest.git.getRef({ owner, repo, ref: `heads/${branch}` });
+              } catch (error) {
+                if (error.status === 404) return;
+                throw error;
+              }
+              await act(`Delete branch ${branch} (head of PR #${pr.number})`,
+                () => github.rest.git.deleteRef({ owner, repo, ref: `heads/${branch}` }));
+            };
+            for (const item of prs) {
+              const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: item.number });
+              await closePr(pr, "");
+            }
+            const open = await github.paginate(github.rest.pulls.list, { owner, repo, state: "open", per_page: 100 });
+            for (const pr of open) {
+              const factory = pr.labels.some((l) => l.name === DEMO_LABEL);
+              if (!factory && pr.head.ref.startsWith("copilot/") && (pr.assignees ?? []).some((a) => isCopilot(a.login))) {
+                await closePr(pr, " (unlabeled Copilot PR)");
+              }
+            }
+
+            // 4. Factory issues: closed and relabeled, never deleted. aw-cycle:* and
+            // aw-route:* stay for the record.
+            if (!dryRun && issues.length) {
+              try {
+                await github.rest.issues.getLabel({ owner, repo, name: ARCHIVED_LABEL });
+              } catch (error) {
+                if (error.status !== 404) throw error;
+                await github.rest.issues.createLabel({ owner, repo, name: ARCHIVED_LABEL, color: "d1d9e0",
+                  description: "Archived by Security Factory: Reset; ignored by intake and the canvas" });
+              }
+            }
+            for (const issue of issues) {
+              if (issue.state === "open") {
+                await act(`Close issue #${issue.number}`, () => github.rest.issues.update({ owner, repo,
+                  issue_number: issue.number, state: "closed", state_reason: "not_planned" }));
+              }
+              const present = labelNames(issue).filter((n) => STATE_LABELS.includes(n));
+              await act(`Relabel issue #${issue.number}: remove ${present.join(", ")}; add ${ARCHIVED_LABEL}`, async () => {
+                await github.rest.issues.addLabels({ owner, repo, issue_number: issue.number, labels: [ARCHIVED_LABEL] });
+                for (const name of present) {
+                  await github.rest.issues.removeLabel({ owner, repo, issue_number: issue.number, name });
+                }
+              });
+            }
+
+            await core.summary
+              .addHeading("Runs, alerts, PRs and issues", 3)
+              .addRaw(plan.length ? "" : "Nothing to do: no factory runs, assignments, PRs or issues are left.\n")
+              .addList(plan)
+              .write();
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.FACTORY_TOKEN }}
+
+      - name: Restore the Juice Shop baseline
+        id: restore
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          prefix=""; [ "$DRY_RUN" = "false" ] || prefix="[dry run] "
+          git rev-parse -q --verify "refs/tags/$BASELINE_TAG" > /dev/null \
+            || { echo "::error::Tag $BASELINE_TAG not found."; exit 1; }
+          # Tracked paths that don't exist in the baseline are removed.
+          git restore --source="$BASELINE_TAG" --staged --worktree -- . \
+            ':!.github' ':!sec-factory' ':!README.md' ':!UPSTREAM.md' ':!.gitattributes'
+          git diff --cached --name-status > "$RUNNER_TEMP/restored.txt"
+
+          summary() { echo "$1" >> "$GITHUB_STEP_SUMMARY"; }
+          summary "### App code"
+          if [ ! -s "$RUNNER_TEMP/restored.txt" ]; then
+            echo "App code already matches $BASELINE_TAG. Nothing to restore."
+            summary "Already matches \`$BASELINE_TAG\`. Nothing to restore."
+            exit 0
+          fi
+          while read -r status path; do
+            echo "${prefix}Restore $path from $BASELINE_TAG ($status)"
+            summary "- Restore \`$path\` from \`$BASELINE_TAG\` ($status)"
+          done < "$RUNNER_TEMP/restored.txt"
+
+          branch="reset/c$RUN_NUMBER"
+          title="chore(reset): restore the Juice Shop baseline"
+          if [ "$DRY_RUN" != "false" ]; then
+            echo "${prefix}Open reset PR from $branch: $title (auto-merge, squash)"
+            summary "- Open PR \`$title\` from \`$branch\` with auto-merge"
+            exit 0
+          fi
+
+          git switch -c "$branch"
+          git -c user.name=spboyer -c user.email=7681382+spboyer@users.noreply.github.com \
+            commit -q -m "$title" -m "Restored by Security Factory: Reset run $GITHUB_RUN_ID from $BASELINE_TAG."
+          # Only this run writes reset/c<run number>; a rerun of the run replaces it.
+          git push --force origin "$branch"
+
+          pr=$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')
+          if [ -z "$pr" ]; then
+            gh label create aw-reset --color d1d9e0 --description "Opened by Security Factory: Reset" --force
+            {
+              echo "Restores the app code to the \`$BASELINE_TAG\` tag so the alerts the factory fixed reopen."
+              echo "Opened by [Security Factory: Reset]($GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID)."
+              echo
+              echo "Restored files:"
+              echo
+              while read -r status path; do echo "- \`$path\` ($status)"; done < "$RUNNER_TEMP/restored.txt"
+            } > "$RUNNER_TEMP/pr.md"
+            url=$(gh pr create --base main --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/pr.md" --label aw-reset)
+            pr="${url##*/}"
+          fi
+          gh pr merge "$pr" --auto --squash
+          echo "Opened PR #$pr with auto-merge"
+          summary "- Opened PR #$pr with auto-merge"
+          echo "pr=$pr" >> "$GITHUB_OUTPUT"
+
+      - name: Restart intake
+        if: env.RESTART_INTAKE == 'true'
+        env:
+          PR: ${{ steps.restore.outputs.pr }}
+        run: |
+          set -euo pipefail
+          summary() { echo "$1" >> "$GITHUB_STEP_SUMMARY"; }
+          summary "### Restart"
+          if [ "$DRY_RUN" != "false" ]; then
+            echo "Skip restart: restart_intake only applies when dry_run is false"
+            summary "Skipped: restart_intake only applies when dry_run is false."
+            exit 0
+          fi
+
+          if [ -n "$PR" ]; then
+            # Intake must see the reopened alerts, so wait for the merge and CodeQL's rescan of it.
+            sha=""
+            for _ in $(seq 1 45); do
+              read -r state sha < <(gh pr view "$PR" --json state,mergeCommit --jq '"\(.state) \(.mergeCommit.oid // "")"')
+              [ "$state" = "MERGED" ] && break
+              [ "$state" = "CLOSED" ] && { echo "::error::Reset PR #$PR was closed without merging. Intake not started."; exit 1; }
+              sleep 20
+            done
+            [ "$state" = "MERGED" ] || { echo "::error::Reset PR #$PR didn't merge within 15 minutes. Intake not started."; exit 1; }
+            echo "PR #$PR merged as $sha"
+
+            scanned=""
+            for _ in $(seq 1 45); do
+              scanned=$(gh api "repos/$GH_REPO/code-scanning/analyses?ref=refs/heads/main&tool_name=CodeQL&per_page=20" \
+                --jq "[.[] | select(.commit_sha == \"$sha\" and (.category | test(\"javascript\")))] | .[0].id // empty")
+              [ -n "$scanned" ] && break
+              sleep 20
+            done
+            [ -n "$scanned" ] || { echo "::error::CodeQL didn't analyze $sha within 15 minutes. Intake not started."; exit 1; }
+            echo "CodeQL analysis $scanned covers $sha. Waiting 60 s for alert states to settle."
+            sleep 60
+          fi
+
+          gh workflow run sec-intake.lock.yml --ref main
+          echo "Dispatch Security Factory: Intake"
+          summary "- Dispatched Security Factory: Intake"

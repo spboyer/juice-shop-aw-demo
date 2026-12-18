@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fixture from "./fixtures/security-cycle.mjs";
 import {
-    buildRunDetail, buildState, configFromFile, deriveCycles, issueFields, kindOf, mergeConfig, parseMarker,
+    buildRunDetail, buildState, configFromFile, deriveCycles, issueFields, kindOf, mergeConfig, parseMarker, parseResetPlan,
 } from "../model.mjs";
 
 const state = (raw = fixture.raw, extra = {}) => buildState({ ...raw, fixture: fixture.label, ...extra });
@@ -221,6 +221,55 @@ test("before the first intake run the board shows alerts waiting and no items", 
     assert.equal(s.alerts.open.codeScanning.total, 13);
     assert.equal(s.summary.needsYou.count, 0);
     assert.equal(s.overall, "idle");
+});
+
+// ------------------------------------------------ after a reset
+
+const resetRun = (databaseId, displayTitle, createdAt, conclusion = "success") => ({
+    databaseId, number: databaseId % 1000, workflowName: "Security Factory: Reset", displayTitle, status: "completed", conclusion,
+    createdAt, startedAt: createdAt, updatedAt: createdAt, url: `https://github.com/spboyer/juice-shop-aw-demo/actions/runs/${databaseId}`,
+    event: "workflow_dispatch", headBranch: "main",
+});
+
+test("an applied reset after the last intake shows the ready state until the next intake", () => {
+    const raw = clone();
+    raw.runs.value.push(resetRun(8800901, "Security Factory: Reset (dry run)", "2026-12-16T15:17:00Z"));
+    assert.equal(state(raw).cycle.id, "c3", "a dry run changes nothing");
+    raw.runs.value.push(resetRun(8800902, "Security Factory: Reset (apply)", "2026-12-16T15:18:00Z", "failure"));
+    assert.equal(state(raw).cycle.id, "c3", "a failed reset does not end the cycle");
+
+    raw.runs.value.push(resetRun(8800903, "Security Factory: Reset (apply)", "2026-12-16T15:19:00Z"));
+    const s = state(raw);
+    assert.equal(s.cycle.id, null);
+    assert.equal(s.items.items.length, 0);
+    assert.equal(s.summary.headline, "Ready for a new cycle: 21 open alerts waiting for intake.");
+    assert.equal(s.overall, "idle");
+    assert.equal(s.overallNote, "Reset; waiting for the next intake run");
+    assert.deepEqual(s.cycle.history.map((h) => h.id), ["c3", "c2"], "earlier cycles keep their totals");
+    assert.equal(s.cycle.history[0].end, "2026-12-16T15:19:00Z", "the reset ends c3");
+
+    raw.runs.value.push({ ...raw.runs.value[1], databaseId: 8800040, number: 4, displayTitle: "Security Intake (c4)", createdAt: "2026-12-16T15:19:30Z" });
+    assert.equal(state(raw).cycle.id, "c4", "the next intake starts a new cycle");
+});
+
+test("parseResetPlan counts the dry run's timestamped plan lines and ignores the echoed script", () => {
+    const log = [
+        "2026-12-17T02:32:39.1Z   core.info(`${dryRun ? \"[dry run] \" : \"\"}${description}`);",
+        "  echo \"${prefix}Restore $path from $BASELINE_TAG ($status)\"",
+        "2026-12-17T02:32:40.1Z [dry run] Cancel Security Factory: Fix run 9 (in_progress)",
+        "2026-12-17T02:32:40.2Z [dry run] Unassign Copilot from Dependabot alert #32 (issue #6)",
+        "2026-12-17T02:32:40.3Z [dry run] Close PR #9",
+        "2026-12-17T02:32:40.4Z [dry run] Delete branch secfix/c1-i5-cs71 (head of PR #9)",
+        "2026-12-17T02:32:40.5Z [dry run] Close issue #5",
+        "2026-12-17T02:32:40.6Z [dry run] Relabel issue #5: remove aw-demo, aw:pr-opened; add aw-demo-archived",
+        "2026-12-17T02:32:41.0Z \x1b[36;1m[dry run] Restore routes/search.ts from juice-shop-baseline (M)\x1b[0m",
+        "2026-12-17T02:32:41.1Z [dry run] Open reset PR from reset/c3: chore(reset): restore the Juice Shop baseline (auto-merge, squash)",
+    ].join("\n");
+    const plan = parseResetPlan(log);
+    assert.equal(plan.actions.length, 8);
+    assert.deepEqual(plan.counts, { runs: 1, alerts: 1, prs: 1, branches: 1, issues: 1, archived: 1, files: 1, other: 1 });
+    assert.equal(plan.actions[6].text, "Restore routes/search.ts from juice-shop-baseline (M)");
+    assert.equal(parseResetPlan("2026-12-17T02:32:41Z Cleaning up orphan processes").nothing, true);
 });
 
 test("an unreadable alert source marks the panel unavailable instead of showing zero alerts as fact", () => {
