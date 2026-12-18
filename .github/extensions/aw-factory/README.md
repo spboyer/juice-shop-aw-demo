@@ -145,7 +145,9 @@ rejects other `Host` headers.
 - `gh aw logs` runs in the background for finished intake runs, at most
   twice per run.
 - At most four `gh` processes run at once. Results persist in
-  `%TEMP%/aw-factory-cache/<owner>__<repo>/` (or the OS temp directory).
+  `%LOCALAPPDATA%/aw-factory-cache/<owner>__<repo>/` on Windows, or
+  `$XDG_CACHE_HOME` (default `~/.cache`) elsewhere. The cache stays out of the
+  shared temp directory.
 
 The page refreshes every 15 seconds while work is active and every 45 seconds
 when idle.

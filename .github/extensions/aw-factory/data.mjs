@@ -6,7 +6,7 @@
 // and the slow gh-aw command runs in the background without blocking /api/state.
 import { execFile } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import {
     alertKey, alertSource, buildRunDetail, buildState, configFromFile, cycleFromLabels, deriveCycles, issueFields,
@@ -137,7 +137,8 @@ function slimAlertState(source, a) {
 class RepoCollector {
     constructor(repo) {
         this.repo = repo;
-        this.dir = join(tmpdir(), "aw-factory-cache", repo.replace(/[^A-Za-z0-9._-]+/g, "__"));
+        const cacheRoot = process.env.LOCALAPPDATA ?? process.env.XDG_CACHE_HOME ?? join(homedir(), ".cache");
+        this.dir = join(cacheRoot, "aw-factory-cache", repo.replace(/[^A-Za-z0-9._-]+/g, "__"));
         this.core = null;               // { at, promise }
         this.slow = new Map();          // key -> { at, promise }
         this.jobs = new Map();          // runId -> { ok, at, value, final }
