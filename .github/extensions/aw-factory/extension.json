@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "initialization": "module",
+  "canvases": [
+    {
+      "id": "aw-factory",
+      "displayName": "Agentic Workflow Factory",
+      "description": "Operations view of the security factory: open code scanning and Dependabot alerts, gh-aw intake, parallel Copilot Autofix and Copilot cloud agent fixes, CI and PR-size gates, merges and alerts flipping to fixed, with what needs a human and intake AI credits from gh-aw. Read live from GitHub. Read-only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "repo": { "type": "string", "pattern": "^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$", "description": "owner/repo to display. Defaults to spboyer/juice-shop-aw-demo." }
+        },
+        "additionalProperties": false
+      },
+      "actions": [
+        {
+          "name": "refresh",
+          "description": "Re-read GitHub now and return the overall status, the executive headline, current cycle, what is happening now and next, what needs you (with links), open and cycle alert counts, station status, AI-credit totals and any data errors."
+        }
+      ]
+    }
+  ]
+}

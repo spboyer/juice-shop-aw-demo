@@ -1,0 +1,881 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Security Factory</title>
+<style>
+  :root {
+    --fb-bg: #ffffff; --fb-fg: #1f2328; --fb-muted: #59636e; --fb-border: #d1d9e0; --fb-surface: #f6f8fa;
+    --fb-focus: #0969da; --fb-green: #1a7f37; --fb-red: #d1242f; --fb-amber: #9a6700; --fb-blue: #0969da;
+    --fb-purple: #8250df; --fb-teal: #0f766e; --fb-orange: #bc4c00;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --fb-bg: #0d1117; --fb-fg: #e6edf3; --fb-muted: #9ea7b3; --fb-border: #3d444d; --fb-surface: #151b23;
+      --fb-focus: #4493f8; --fb-green: #3fb950; --fb-red: #f85149; --fb-amber: #d29922; --fb-blue: #4493f8;
+      --fb-purple: #ab7df8; --fb-teal: #2dd4bf; --fb-orange: #f0883e;
+    }
+  }
+  :root[data-theme="dark"] {
+    --fb-bg: #0d1117; --fb-fg: #e6edf3; --fb-muted: #9ea7b3; --fb-border: #3d444d; --fb-surface: #151b23;
+    --fb-focus: #4493f8; --fb-green: #3fb950; --fb-red: #f85149; --fb-amber: #d29922; --fb-blue: #4493f8;
+    --fb-purple: #ab7df8; --fb-teal: #2dd4bf; --fb-orange: #f0883e; color-scheme: dark;
+  }
+  :root[data-theme="light"] { color-scheme: light; }
+  :root {
+    --bg: var(--background-color-default, var(--fb-bg));
+    --fg: var(--text-color-default, var(--fb-fg));
+    --muted: var(--text-color-muted, var(--fb-muted));
+    --border: var(--border-color-default, var(--fb-border));
+    --surface: var(--background-color-muted, var(--fb-surface));
+    --focus: var(--color-focus-outline, var(--fb-focus));
+    --green: var(--true-color-green, var(--fb-green));
+    --red: var(--true-color-red, var(--fb-red));
+    --amber: var(--true-color-yellow, var(--fb-amber));
+    --blue: var(--true-color-blue, var(--fb-blue));
+    --purple: var(--true-color-purple, var(--fb-purple));
+    --orange: var(--true-color-orange, var(--fb-orange));
+    --teal: var(--fb-teal);
+    --gray: var(--muted);
+    --mono: var(--font-mono, ui-monospace, "Cascadia Mono", Consolas, monospace);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); }
+  body { font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif); font-size: 13px; line-height: 18px; }
+  a { color: var(--blue); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .num { font-variant-numeric: tabular-nums; }
+  .muted { color: var(--muted); }
+  .small { font-size: 12px; }
+  .xs { font-size: 11px; line-height: 15px; }
+  .mono { font-family: var(--mono); font-size: 12px; }
+  .nowrap { white-space: nowrap; }
+  .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .clamp2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  button { font: inherit; font-size: 12px; padding: 4px 12px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--fg); cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  button:disabled { opacity: .6; cursor: progress; }
+  .t-green { --tone: var(--green); } .t-red { --tone: var(--red); } .t-amber { --tone: var(--amber); } .t-orange { --tone: var(--orange); }
+  .t-blue { --tone: var(--blue); } .t-purple { --tone: var(--purple); } .t-gray { --tone: var(--muted); } .t-teal { --tone: var(--teal); }
+  .badge { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-size: 11px; font-weight: 600; line-height: 16px; padding: 0 7px; border-radius: 999px; border: 1px solid var(--tone); color: var(--tone); background: color-mix(in srgb, var(--tone) 8%, var(--bg)); }
+  .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--tone); flex: none; }
+  .badge.live::before { animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .2; } }
+  @media (prefers-reduced-motion: reduce) { .badge.live::before { animation: none; } }
+  /* Route and severity: square tags so they never read as a status. */
+  .route { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: .03em; line-height: 15px; padding: 0 5px; border-radius: 3px; color: var(--bg); background: var(--tone); white-space: nowrap; }
+  .sev { display: inline-block; font-size: 10px; font-weight: 600; line-height: 15px; padding: 0 5px; border-radius: 3px; border: 1px solid var(--tone); color: var(--tone); white-space: nowrap; text-transform: capitalize; }
+
+  /* header and summary scroll away; signals, policy and notice stay pinned under the header */
+  header { position: sticky; top: 0; z-index: 6; background: var(--bg); }
+  .kpis { position: sticky; top: var(--head-h, 59px); z-index: 5; background: var(--bg); border-bottom: 1px solid var(--border); }
+  .bar { display: flex; flex-wrap: nowrap; align-items: center; gap: 16px; padding: 10px 20px 2px; }
+  .bar h1 { margin: 0; font-size: 16px; line-height: 22px; font-weight: 600; flex: none; white-space: nowrap; }
+  .bar > #overall, .bar > button { flex: none; white-space: nowrap; }
+  .meta { display: flex; flex-wrap: wrap; gap: 2px 14px; color: var(--muted); font-size: 12px; }
+  .bar .meta { flex-wrap: nowrap; min-width: 0; overflow: hidden; }
+  .bar .meta > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+  .bar .meta > span:first-child { flex-shrink: 0; }
+  .meta2 { flex-wrap: nowrap; padding: 0 20px 7px; min-width: 0; }
+  .meta2 > span { white-space: nowrap; }
+  .meta2 > #overall-note { margin-left: auto; min-width: 0; }
+  .meta b { color: var(--fg); font-weight: 600; }
+  .spacer { flex: 1; }
+  .summary { border-top: 1px solid var(--border); padding: 10px 20px 12px; display: grid; gap: 8px; }
+  .sum-head { margin: 0; font-size: 15px; line-height: 21px; font-weight: 600; }
+  .sum-figs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.6fr) minmax(0, 1fr); border: 1px solid var(--border); border-radius: 8px; }
+  .fig { padding: 7px 12px 8px; border-right: 1px solid var(--border); min-width: 0; }
+  .fig:last-child { border-right: 0; }
+  .fig .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; font-weight: 600; }
+  .fig .v { font-size: 20px; line-height: 26px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .fig .v small { font-size: 12px; font-weight: 500; color: var(--muted); margin-right: 8px; }
+  .fig .v .none { font-size: 16px; color: var(--muted); }
+  .fig .s { font-size: 12px; color: var(--muted); line-height: 16px; min-height: 32px; overflow-wrap: anywhere; }
+  .fig .s .dot { padding: 0 5px; }
+  .fig ul.needs { list-style: none; margin: 0; padding: 0; }
+  .fig ul.needs li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fig ul.needs a { color: var(--red); }
+  @media (max-width: 1000px) {
+    .sum-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .fig:nth-child(2) { border-right: 0; }
+    .fig:nth-child(-n+2) { border-bottom: 1px solid var(--border); }
+  }
+  .signals { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0; border-top: 1px solid var(--border); }
+  .signal { padding: 8px 14px 9px; border-right: 1px solid var(--border); }
+  .signal:last-child { border-right: 0; }
+  .signal .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; font-weight: 600; }
+  .signal .v { font-size: 20px; line-height: 26px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .signal .v small { font-size: 12px; font-weight: 500; color: var(--muted); }
+  .signal .s { font-size: 11px; color: var(--muted); line-height: 15px; height: 30px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .policy { display: grid; grid-template-columns: 1.2fr 1fr 1fr; border-top: 1px solid var(--border); background: var(--surface); }
+  .pol { padding: 5px 14px 6px; border-right: 1px solid var(--border); min-width: 0; }
+  .pol:last-child { border-right: 0; }
+  .pol .k { font-size: 10px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; display: flex; gap: 6px; }
+  .pol .k a { text-transform: none; letter-spacing: 0; font-weight: 400; margin-left: auto; }
+  .pol .v { font-size: 12px; line-height: 16px; height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .notice { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 20px; border-top: 1px solid var(--border); font-size: 12px; overflow: hidden; white-space: nowrap; }
+  .notice .text { overflow: hidden; text-overflow: ellipsis; }
+  .notice.n-error { background: color-mix(in srgb, var(--red) 8%, var(--bg)); color: var(--red); }
+  .notice.n-warn { background: color-mix(in srgb, var(--amber) 9%, var(--bg)); color: var(--amber); }
+  .notice.n-info { color: var(--muted); }
+  .notice.n-fixture { background: color-mix(in srgb, var(--purple) 10%, var(--bg)); color: var(--purple); font-weight: 600; }
+
+  main { padding: 14px 20px 28px; display: grid; gap: 14px; }
+
+  /* now / next / needs you */
+  .nowbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 40%); gap: 12px; border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; background: var(--surface); min-height: 62px; }
+  .nb-rows { display: grid; gap: 4px; min-width: 0; align-content: start; }
+  .nb-row { display: flex; gap: 10px; align-items: baseline; min-width: 0; white-space: nowrap; }
+  .nb-k { flex: 0 0 44px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .nb-v { overflow: hidden; text-overflow: ellipsis; min-width: 0; font-size: 13px; }
+  .nb-v a { color: var(--fg); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); text-underline-offset: 2px; }
+  .nb-v .dot { color: var(--muted); padding: 0 6px; }
+  .nb-att { border-left: 1px solid var(--border); padding-left: 12px; min-width: 0; display: grid; gap: 4px; align-content: start; }
+  .nb-att .nb-k { flex: none; }
+  .nb-att.on .nb-k { color: var(--red); }
+  .nb-att ul { list-style: none; margin: 0; padding: 0; font-size: 12px; line-height: 17px; }
+  .nb-att li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nb-att li a { color: var(--red); }
+
+  /* stations */
+  .flow-wrap { overflow-x: auto; }
+  .flow { display: flex; align-items: stretch; min-width: 1040px; }
+  .arrow { flex: 0 0 18px; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 16px; }
+  .station { flex: 1 1 0; min-width: 0; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; display: grid; grid-template-rows: auto auto auto auto 1fr; gap: 3px; cursor: pointer; background: var(--bg); border-top: 3px solid var(--tone); min-height: 150px; }
+  .station.wide { flex: 1.5 1 0; }
+  .station:hover { background: var(--surface); }
+  .st-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .st-name { font-weight: 600; font-size: 13px; }
+  .st-wip { font-size: 12px; color: var(--muted); white-space: nowrap; } .st-wip b { font-size: 18px; color: var(--fg); font-variant-numeric: tabular-nums; margin-right: 3px; }
+  .st-text { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .st-detail { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .st-routes { display: flex; gap: 6px; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
+  .st-andon { align-self: end; font-size: 11px; line-height: 14px; padding: 4px 6px; border-radius: 4px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .st-andon.on { color: var(--red); background: color-mix(in srgb, var(--red) 9%, var(--bg)); border-left: 3px solid var(--red); }
+  .st-andon.off { color: var(--muted); }
+
+  /* panels */
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 420px); gap: 14px; align-items: start; }
+  .col { display: grid; gap: 14px; min-width: 0; }
+  @media (max-width: 1100px) { .grid { grid-template-columns: 1fr; } .signals { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  .panel { border: 1px solid var(--border); border-radius: 8px; min-width: 0; background: var(--bg); }
+  .panel > h2 { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 12px; font-size: 13px; font-weight: 600; background: var(--surface); border-bottom: 1px solid var(--border); border-radius: 8px 8px 0 0; white-space: nowrap; min-width: 0; }
+  .panel > h2 .sub-title { font-weight: 400; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+  .panel > h2 .ps { margin-left: auto; font-weight: 400; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1000 auto; }
+  .panel-body { padding: 10px 12px; }
+  .state-msg { padding: 10px 12px; color: var(--muted); text-align: center; font-size: 12px; }
+  .state-msg b { color: var(--fg); }
+
+  /* lanes */
+  .lanes { display: grid; gap: 0; }
+  .axis, .lane { display: grid; grid-template-columns: 230px minmax(0, 1fr) 190px; gap: 10px; align-items: center; }
+  .axis { height: 20px; font-size: 11px; color: var(--muted); }
+  .ticks { position: relative; height: 20px; overflow: hidden; }
+  .tick { position: absolute; top: 2px; transform: translateX(-50%); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .lane { min-height: 46px; border-top: 1px solid var(--border); cursor: pointer; padding: 4px 0; }
+  .lane:hover { background: var(--surface); }
+  .lane-label { min-width: 0; display: grid; gap: 2px; }
+  .lane-top { display: flex; gap: 6px; align-items: center; min-width: 0; white-space: nowrap; }
+  .lane-top b { flex: none; }
+  .lane-sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .track { position: relative; height: 24px; background: repeating-linear-gradient(90deg, transparent 0 calc(var(--tick, 20%) - 1px), color-mix(in srgb, var(--border) 60%, transparent) calc(var(--tick, 20%) - 1px) var(--tick, 20%)); border-radius: 4px; }
+  .seg { position: absolute; top: 2px; bottom: 2px; border-radius: 3px; border: 1px solid var(--tone); background: color-mix(in srgb, var(--tone) 20%, var(--bg)); font-size: 10px; line-height: 18px; padding: 0 4px; color: var(--fg); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 3px; }
+  .seg.wait { --tone: var(--muted); background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--muted) 14%, var(--bg)) 0 4px, var(--bg) 4px 8px); border-style: dashed; color: var(--muted); }
+  .seg.failed { border-width: 2px; --tone: var(--red); }
+  .seg.running { box-shadow: inset -3px 0 0 var(--tone); }
+  .lane-status { font-size: 12px; min-width: 0; display: grid; gap: 2px; justify-items: start; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; color: var(--muted); padding: 6px 0 0; }
+  .legend i { display: inline-block; width: 12px; height: 10px; border-radius: 2px; border: 1px solid var(--tone); background: color-mix(in srgb, var(--tone) 20%, var(--bg)); vertical-align: -1px; margin-right: 4px; }
+
+  /* tables */
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-weight: 600; font-size: 11px; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  td { padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  tr.click { cursor: pointer; }
+  tr.click:hover td { background: var(--surface); }
+  td.r, th.r { text-align: right; }
+  table.items td { font-size: 12px; }
+  table.items .cell { display: grid; gap: 3px; justify-items: start; min-width: 0; }
+  .ititle { font-size: 12px; line-height: 15px; max-width: 260px; }
+
+  /* alerts */
+  .src-row { display: grid; grid-template-columns: 96px minmax(0, 1fr) 44px; gap: 10px; align-items: center; padding: 4px 0; }
+  .src-row .name { font-weight: 600; }
+  .src-row .total { text-align: right; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .sevbar { display: flex; height: 10px; border-radius: 4px; overflow: hidden; background: color-mix(in srgb, var(--muted) 15%, var(--bg)); }
+  .sevbar span { background: var(--tone); }
+  .sevkey { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; color: var(--muted); padding: 4px 0 2px; }
+  .sevkey i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; background: var(--tone); margin-right: 4px; vertical-align: -1px; }
+  .rollup { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0 8px; }
+  .rollup > div { border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; }
+  .rollup .v { font-size: 18px; font-weight: 600; line-height: 24px; font-variant-numeric: tabular-nums; }
+  .rollup .k { font-size: 11px; color: var(--muted); }
+  .alist { list-style: none; margin: 0; padding: 0; }
+  .alist li { display: grid; grid-template-columns: 74px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 5px 0; border-top: 1px solid var(--border); font-size: 12px; }
+  .alist .rule { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .big { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 28px; }
+
+  /* drawer */
+  .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(520px, 100vw); background: var(--bg); border-left: 1px solid var(--border); box-shadow: -8px 0 24px rgb(0 0 0 / 18%); z-index: 20; display: flex; flex-direction: column; transform: translateX(105%); transition: transform .16s ease-out; visibility: hidden; }
+  .drawer.open { transform: none; visibility: visible; }
+  @media (prefers-reduced-motion: reduce) { .drawer { transition: none; } }
+  .drawer-head { display: flex; align-items: flex-start; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+  .drawer-head h2 { margin: 0; font-size: 15px; line-height: 20px; flex: 1; }
+  .drawer-head h2:focus { outline: none; }
+  .drawer-body { overflow-y: auto; padding: 4px 16px 24px; flex: 1; }
+  .dsec { padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .dsec:last-child { border-bottom: 0; }
+  .dsec h3 { margin: 0 0 6px; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; display: flex; gap: 8px; align-items: center; }
+  .dsec h3 .src { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 400; }
+  dl.kv { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 4px 10px; margin: 0; font-size: 12px; }
+  dl.kv dt { color: var(--muted); }
+  dl.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+  .andon { border-left: 3px solid var(--red); background: color-mix(in srgb, var(--red) 8%, var(--bg)); color: var(--fg); padding: 8px 10px; border-radius: 4px; font-size: 12px; }
+  .andon b { color: var(--red); }
+  details.job { border: 1px solid var(--border); border-radius: 6px; margin: 6px 0; }
+  details.job > summary { cursor: pointer; padding: 5px 8px; display: flex; gap: 8px; align-items: center; list-style: none; }
+  details.job > summary::-webkit-details-marker { display: none; }
+  details.job > summary::before { content: "▸"; color: var(--muted); }
+  details.job[open] > summary::before { content: "▾"; }
+  .steps { list-style: none; margin: 0; padding: 0 8px 6px; }
+  .steps li { display: grid; grid-template-columns: 74px minmax(0, 1fr) 56px; gap: 6px; padding: 2px 0; font-size: 12px; align-items: center; }
+  .vchain { list-style: none; margin: 0; padding: 0; }
+  .vchain li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 8px; padding: 4px 0; position: relative; }
+  .vchain li::before { content: ""; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--tone); background: var(--bg); margin-top: 4px; }
+  .vchain li::after { content: ""; position: absolute; left: 6px; top: 18px; bottom: -6px; width: 2px; background: var(--border); }
+  .vchain li:last-child::after { display: none; }
+  .scrim { position: fixed; inset: 0; z-index: 19; background: transparent; display: none; }
+  .scrim.open { display: block; }
+  .skel { color: var(--muted); padding: 20px 0; }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <h1>Security Factory</h1>
+    <div class="meta">
+      <span>Repository <b id="repo">—</b></span>
+      <span id="cycle">Cycle <b>—</b></span>
+      <span id="collected">Collected <b>—</b></span>
+    </div>
+    <div class="spacer"></div>
+    <span id="overall"><span class="badge t-gray">Loading</span></span>
+    <button id="refresh" type="button">Refresh</button>
+  </div>
+  <div class="meta meta2"><span id="config">Config <b>—</b></span><span id="tznote"></span><span id="overall-note" class="ellipsis"></span></div>
+</header>
+<section class="summary" aria-label="Executive summary for the current cycle">
+  <p class="sum-head" id="sum-head">Loading the cycle summary…</p>
+  <div class="sum-figs">
+    <div class="fig" id="fig-delivered"><div class="k">Delivered</div><div class="v">—</div><div class="s"></div></div>
+    <div class="fig" id="fig-progress"><div class="k">In progress</div><div class="v">—</div><div class="s"></div></div>
+    <div class="fig" id="fig-needs"><div class="k">Needs you</div><div class="v">—</div><div class="s"></div></div>
+    <div class="fig" id="fig-cost"><div class="k">Cost</div><div class="v">—</div><div class="s"></div></div>
+  </div>
+</section>
+<div class="kpis">
+  <section class="signals" aria-label="Signals for the current cycle">
+    <div class="signal" id="sig-fixed"><div class="k">Alerts fixed</div><div class="v">—</div><div class="s"></div></div>
+    <div class="signal" id="sig-merged"><div class="k">PRs merged</div><div class="v">—</div><div class="s"></div></div>
+    <div class="signal" id="sig-lead"><div class="k">Lead time</div><div class="v">—</div><div class="s"></div></div>
+    <div class="signal" id="sig-needs"><div class="k">Needs you</div><div class="v">—</div><div class="s"></div></div>
+    <div class="signal" id="sig-wip"><div class="k">Fixers running</div><div class="v">—</div><div class="s"></div></div>
+    <div class="signal" id="sig-peak"><div class="k">Peak parallel</div><div class="v">—</div><div class="s"></div></div>
+  </section>
+  <section class="policy" id="policy" aria-label="How the work is done">
+    <div class="pol"><div class="k">Intake</div><div class="v muted">—</div></div>
+    <div class="pol"><div class="k">Fixers</div><div class="v muted">—</div></div>
+    <div class="pol"><div class="k">Gates</div><div class="v muted">—</div></div>
+  </section>
+  <div id="notice" class="notice n-info" role="status" aria-live="polite"><span class="text">Loading factory data from GitHub…</span></div>
+</div>
+
+<main>
+  <section class="nowbar" id="nowbar" aria-label="What is happening now" aria-live="polite"></section>
+  <section class="flow-wrap" aria-label="Station flow">
+    <div class="flow" id="flow"></div>
+  </section>
+  <div class="grid">
+    <div class="col">
+      <section class="panel" aria-labelledby="lanes-title">
+        <h2 id="lanes-title">Fixes in parallel <span class="sub-title" id="lanes-sub"></span><span class="ps" id="lanes-ps"></span></h2>
+        <div class="panel-body" id="lanes"></div>
+      </section>
+      <section class="panel" aria-labelledby="items-title">
+        <h2 id="items-title">Work items <span class="sub-title" id="items-sub"></span><span class="ps" id="items-ps"></span></h2>
+        <div id="items"></div>
+      </section>
+      <section class="panel" aria-labelledby="history-title">
+        <h2 id="history-title">Earlier cycles <span class="sub-title">totals stay with their cycle</span></h2>
+        <div id="history"></div>
+      </section>
+    </div>
+    <div class="col">
+      <section class="panel" aria-labelledby="alerts-title">
+        <h2 id="alerts-title">Security alerts <span class="ps" id="alerts-ps"></span></h2>
+        <div class="panel-body" id="alerts"></div>
+      </section>
+      <section class="panel" aria-labelledby="usage-title">
+        <h2 id="usage-title">AI credits <span class="sub-title">intake, current cycle</span><span class="ps" id="usage-ps"></span></h2>
+        <div class="panel-body" id="usage"></div>
+      </section>
+    </div>
+  </div>
+</main>
+
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" aria-labelledby="drawer-title" role="complementary">
+  <div class="drawer-head">
+    <h2 id="drawer-title" tabindex="-1">Details</h2>
+    <button type="button" id="drawer-close" aria-label="Close details">Close</button>
+  </div>
+  <div class="drawer-body" id="drawer-body"></div>
+</aside>
+
+<script>
+"use strict";
+const FAST_REFRESH_MS = 15000, SLOW_REFRESH_MS = 45000, TICK_MS = 5000, DRAWER_POLL_MS = 6000;
+const params = new URLSearchParams(location.search);
+if (["dark", "light"].includes(params.get("theme"))) document.documentElement.dataset.theme = params.get("theme");
+
+let state = null, lastOk = 0, lastError = null, refreshTimer = null;
+let drawer = null, drawerRun = null, drawerTimer = null, drawerTrigger = null;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const ext = (url, text, cls = "") => url ? `<a href="${esc(url)}" target="_blank" rel="noopener"${cls ? ` class="${cls}"` : ""}>${text}</a>` : text;
+const open = (target, text, cls = "") => `<a href="#" data-open="${esc(target)}"${cls ? ` class="${cls}"` : ""}>${text}</a>`;
+const badge = (text, tone, live) => `<span class="badge t-${tone}${live ? " live" : ""}">${esc(text)}</span>`;
+const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
+
+// ------------------------------------------------------------ formatting
+// Fixture data is a frozen moment; live data follows the wall clock.
+const nowMs = () => state?.fixture && state.now ? Date.parse(state.now) : Date.now();
+function dur(ms) {
+  if (ms == null || !Number.isFinite(ms)) return "—";
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ${String(s % 60).padStart(2, "0")}s`;
+  const h = Math.floor(m / 60);
+  return h < 48 ? `${h}h ${String(m % 60).padStart(2, "0")}m` : `${Math.floor(h / 24)}d ${h % 24}h`;
+}
+const clock = (iso) => iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }) : "—";
+const hm = (iso) => iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) : "—";
+const dateTime = (iso) => iso ? new Date(iso).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) : "—";
+function compact(n) {
+  if (n == null) return "—";
+  if (n >= 1e9) return `${(n / 1e9).toFixed(2)}B`;
+  if (n >= 1e6) return `${(n / 1e6).toFixed(2)}M`;
+  if (n >= 1e4) return `${(n / 1e3).toFixed(1)}K`;
+  return n.toLocaleString();
+}
+const aic = (v) => v == null ? "—" : v.toFixed(2);
+const tz = (() => { const o = -new Date().getTimezoneOffset(); const s = o >= 0 ? "+" : "−"; return `UTC${s}${String(Math.floor(Math.abs(o) / 60)).padStart(2, "0")}:${String(Math.abs(o) % 60).padStart(2, "0")}`; })();
+
+// ------------------------------------------------------------ status vocabularies (text always, color never alone)
+const OVERALL = {
+  idle: ["Idle", "gray"], working: ["Working", "blue", true], "needs-you": ["Needs you", "red"],
+  rescan: ["Awaiting rescan", "teal"], delivered: ["Delivered", "green"], unavailable: ["Data unavailable", "amber"],
+};
+const STATION = { active: ["Running", "blue", true], waiting: ["Waiting", "amber"], stopped: ["Stopped", "red"], done: ["Done", "green"], idle: ["Idle", "gray"] };
+const STAGE_TONE = { queued: "amber", fixing: "blue", blocked: "red", approval: "amber", draft: "purple", gate: "blue", "gate-failed": "red", merged: "teal", fixed: "green" };
+const LIVE_STAGES = new Set(["fixing", "gate"]);
+const stageBadge = (i) => badge(i.stageText, STAGE_TONE[i.stage] ?? "gray", LIVE_STAGES.has(i.stage));
+const ROUTE = { autofix: ["Autofix", "blue"], copilot: ["Copilot", "purple"] };
+const routeTag = (r) => { const [t, tone] = ROUTE[r] ?? [r ?? "No route", "gray"]; return `<span class="route t-${tone}">${esc(t)}</span>`; };
+const SEV_TONE = { critical: "red", high: "orange", medium: "amber", low: "gray", other: "gray" };
+const SEV_ORDER = ["critical", "high", "medium", "low", "other"];
+const sevTag = (s) => s ? `<span class="sev t-${SEV_TONE[s] ?? "gray"}">${esc(s)}</span>` : "";
+const alertBadge = (a) => a.fixed ? badge("Fixed", "green") : a.state === "dismissed" ? badge("Dismissed", "gray") : a.state ? badge(a.state[0].toUpperCase() + a.state.slice(1), "amber") : badge("Unknown", "gray");
+const alertRef = (a) => `${a.source === "dep" ? "Dependabot" : "CodeQL"} #${a.number}`;
+function runBadge(r) {
+  if (!r) return badge("Unknown", "gray");
+  if (r.status === "in_progress") return badge("Running", "blue", true);
+  if (r.conclusion === "action_required" || r.status === "action_required") return badge("Awaiting approval", "amber");
+  if (r.status && r.status !== "completed") return badge("Waiting for runner", "amber");
+  const c = r.conclusion;
+  if (c === "success") return badge("Succeeded", "green");
+  if (c === "skipped") return badge("Skipped", "gray");
+  if (c === "cancelled") return badge("Cancelled", "gray");
+  return badge(c && c !== "failure" ? `Failed (${c.replace(/_/g, " ")})` : "Failed", "red");
+}
+function checkBadge(st, label) {
+  const map = { passed: ["passed", "green"], failed: ["failed", "red"], running: ["running", "blue", true], queued: ["queued", "amber"], approval: ["awaiting approval", "amber"], none: ["not started", "gray"] };
+  const [text, tone, live] = map[st] ?? [st, "gray"];
+  return badge(`${label} ${text}`, tone, live);
+}
+const JOB_TONE = { fix: "blue", copilot: "purple", pre_activation: "gray", activation: "gray", agent: "blue", detection: "purple", safe_outputs: "green", conclusion: "teal" };
+const JOB_LABEL = { pre_activation: "Pre-activation", activation: "Activation", agent: "Agent", detection: "Threat detection", safe_outputs: "Safe outputs", conclusion: "Conclusion", fix: "Fix", copilot: "Copilot cloud agent" };
+const KIND_NAME = { intake: "Intake", fix: "Fix", agent: "Copilot cloud agent", sync: "Sync", ci: "CI", size: "PR size" };
+
+function panelStatus(panel, labelOk = "Live") {
+  if (!panel) return "";
+  const at = panel.at ? ` · collected ${clock(panel.at)}` : "";
+  const note = panel.notes?.length ? ` — ${panel.notes[0]}` : "";
+  const text = { ok: labelOk, empty: "No data yet", partial: "Partial", unavailable: "Unavailable" }[panel.status] ?? panel.status;
+  return `<span title="${esc((panel.notes ?? []).join("\n"))}">${esc(text + note + at)}</span>`;
+}
+function setHTML(el, html) { if (el._html !== html) { el.innerHTML = html; el._html = html; } }
+function stateMsg(panel, emptyText, unavailableText) {
+  if (panel?.status === "unavailable") return `<div class="state-msg"><b>Unavailable.</b> ${esc(unavailableText)}${panel.notes?.length ? `<br>${esc(panel.notes[0])}` : ""}</div>`;
+  return `<div class="state-msg">${emptyText}</div>`;
+}
+const issueLinks = (numbers) => numbers.map((n) => open(`item:${n}`, `#${n}`)).join(", ");
+
+// ------------------------------------------------------------ header and signals
+function renderHeader() {
+  $("repo").innerHTML = ext(`https://github.com/${state.repo}`, esc(state.repo));
+  const c = state.cycle;
+  $("cycle").innerHTML = c.id
+    ? `Cycle <b>${esc(c.id)}</b> · since ${esc(dateTime(c.start))}${c.intakeUrl ? ` (${ext(c.intakeUrl, "intake run")})` : ""}`
+    : "Cycle <b>none yet</b>";
+  const stale = !state.fixture && nowMs() - lastOk > 2 * SLOW_REFRESH_MS;
+  $("collected").innerHTML = `Collected <b class="num">${clock(state.fetchedAt)}</b>${stale ? " (stale)" : ""}`;
+  $("tznote").textContent = `Times are local (${tz})`;
+  const cs = state.config.source;
+  $("config").innerHTML = `Config <b>${cs.found ? ext(cs.url, esc(cs.path)) : "defaults"}</b>${cs.error ? ` <span style="color:var(--amber)">(could not read ${esc(cs.path)})</span>` : cs.found ? "" : ` (no ${esc(cs.path)})`}`;
+  const [text, tone, live] = state.fixture ? ["Fixture data", "purple"] : OVERALL[state.overall] ?? OVERALL.idle;
+  const note = state.fixture ? `${OVERALL[state.overall]?.[0] ?? ""}: ${state.overallNote ?? ""}` : state.overallNote ?? "";
+  setHTML($("overall"), `<span title="${esc(note)}">${badge(text, tone, live)}</span>`);
+  setHTML($("overall-note"), note ? `<span class="muted">${esc(state.fixture ? "Fixture" : text)}:</span> ${esc(note)}` : "");
+
+  const sig = state.signals;
+  const setSig = (id, value, sub, tone) => {
+    const el = $(id);
+    setHTML(el.querySelector(".v"), value);
+    setHTML(el.querySelector(".s"), sub);
+    el.querySelector(".v").style.color = tone ? `var(--${tone})` : "";
+  };
+  const af = sig.alertsFixed;
+  setSig("sig-fixed", `${af.fixed} <small>of ${af.total}</small>`, af.total ? "alerts in this cycle flipped to fixed" : "no alerts in work yet", af.total && af.fixed === af.total ? "green" : null);
+  setSig("sig-merged", `${sig.merged.merged} <small>of ${sig.merged.prs} PRs</small>`, state.config.autoMerge ? "auto-merge (squash) when the gate is green" : "a person merges green PRs");
+  setSig("sig-lead", sig.leadTime.medianMs != null ? dur(sig.leadTime.medianMs) : "—",
+    sig.leadTime.samples ? `median of ${sig.leadTime.samples}, issue filed → alert fixed` : "no alert fixed yet this cycle");
+  setSig("sig-needs", `${sig.needsYou}`, sig.needsYou ? "approvals, drafts, blocked items, failing checks" : "nothing is waiting on a person", sig.needsYou ? "red" : null);
+  setSig("sig-wip", `${sig.wip.busy} <small>of ${sig.wip.limit}</small>`, `${sig.wip.waiting} waiting for a runner · limit ${sig.wip.limit} at once`);
+  setSig("sig-peak", `${sig.peak.peak} <small>at once</small>`, sig.peak.at ? `fix runs overlapping at ${hm(sig.peak.at)}` : "no fix runs this cycle");
+}
+
+// ------------------------------------------------------------ executive summary
+function renderSummary() {
+  const S = state.summary;
+  setHTML($("sum-head"), esc(S.headline));
+  const fig = (id, v, s) => { setHTML($(id).querySelector(".v"), v); setHTML($(id).querySelector(".s"), s); };
+  const d = S.delivered;
+  fig("fig-delivered", d.triaged ? `${d.fixedAlerts} <small>alerts fixed</small>${d.merged} <small>PRs merged</small>` : `<span class="none">Nothing yet</span>`,
+    d.triaged ? `${plural(d.triaged, "alert")} triaged · ${plural(d.prs, "PR")} opened` : "Delivery starts when intake files issues");
+  const P = S.inProgress;
+  const parts = [P.fixing.length && `Fixing ${issueLinks(P.fixing)}`, P.inGate.length && `In gate ${issueLinks(P.inGate)}`, P.rescan.length && `Awaiting rescan ${issueLinks(P.rescan)}`].filter(Boolean);
+  const busy = P.fixing.length + P.inGate.length + P.rescan.length;
+  fig("fig-progress", busy ? `${busy}` : `<span class="none">Nothing</span>`, parts.length ? parts.join('<span class="dot">·</span>') : "No fix, gate or rescan in flight");
+  const N = S.needsYou;
+  fig("fig-needs", N.count ? `<span style="color:var(--red)">${N.count}</span>` : `<span class="none">Nothing</span>`,
+    N.count ? `<ul class="needs">${N.entries.map(needLi).join("")}</ul>` : "No approvals, drafts or blocked items");
+  const C = S.cost;
+  fig("fig-cost", C.aic != null ? `${aic(C.aic)} <small>AIC</small>` : `<span class="none">${C.status === "no-runs" ? "No AI runs" : "Not measured"}</span>`,
+    `${esc(C.scope)}${C.perFixedAlert != null ? ` · ${aic(C.perFixedAlert)} per fixed alert` : ""}${C.note ? ` · ${esc(C.note)}` : ""}<br>Autofix and the cloud agent bill outside gh-aw`);
+}
+const needLi = (e) => `<li title="${esc(e.text)}">${ext(e.url, esc(e.text))}${e.open ? ` <a href="#" data-open="${esc(e.open)}" class="muted xs">details</a>` : ""}</li>`;
+
+// ------------------------------------------------------------ policy row
+function renderPolicy() {
+  const P = state.policy, W = state.config.workflows;
+  const cells = $("policy").querySelectorAll(".pol");
+  const I = P.intake;
+  const intake = I?.engine
+    ? [I.model ?? I.observedModels?.[0] ?? I.engine, I.maxIssues != null && `≤${I.maxIssues} issues`, I.maxDispatch != null && `≤${I.maxDispatch} dispatches`, I.maxAiCredits?.value != null && `cap ${I.maxAiCredits.value} AIC`, I.timeoutMinutes && `${I.timeoutMinutes} min timeout`].filter(Boolean).join(" · ")
+    : P.notes?.[0] ?? "Intake source not found";
+  setHTML(cells[0], `<div class="k">Intake (gh-aw) ${I?.url ? ext(I.url, esc(I.path.split("/").pop())) : ""}</div><div class="v${I?.engine ? "" : " muted"}" title="${esc(intake)}">${esc(intake)}</div>`);
+  const fixers = `Copilot Autofix ≤${P.wip.autofix} · Copilot cloud agent ≤${P.wip.copilot} · ${P.wipLimit} at once total`;
+  setHTML(cells[1], `<div class="k">Fixers <span class="muted">${esc(W.fix)}</span></div><div class="v" title="${esc(fixers)}">${esc(fixers)}</div>`);
+  const gates = `${W.ci.join(", ")} · ${W.sizeCheck} ≤${P.lineBudget} lines · ${P.autoMerge ? "auto-merge" : "manual merge"}`;
+  setHTML(cells[2], `<div class="k">Gates</div><div class="v" title="${esc(gates)}">${esc(gates)}</div>`);
+}
+
+// ------------------------------------------------------------ notice
+function renderNotice() {
+  const el = $("notice");
+  let cls = "n-info", text;
+  if (lastError && !state) [cls, text] = ["n-error", `Could not load factory data: ${lastError}`];
+  else if (lastError) [cls, text] = ["n-warn", `Last refresh failed (${lastError}); showing data from ${clock(state.fetchedAt)}.`];
+  else if (state?.errors?.length) [cls, text] = ["n-warn", `Partial data: ${state.errors.join(" · ")}`];
+  else if (state?.fixture) [cls, text] = ["n-fixture", `Fixture: ${state.fixture}. Not live GitHub data.`];
+  else if (state) text = `Read-only view of ${state.repo}. Refreshes every ${state.overall === "working" ? FAST_REFRESH_MS / 1000 : SLOW_REFRESH_MS / 1000}s.`;
+  else text = "Loading factory data from GitHub…";
+  el.className = `notice ${cls}`;
+  setHTML(el, `<span class="text" title="${esc(text)}">${esc(text)}</span>`);
+}
+
+// ------------------------------------------------------------ now / next / needs you
+function renderNowbar() {
+  const N = state.narrative;
+  const nowHtml = N.now.map((n) => n.open ? open(n.open, esc(n.text)) : esc(n.text)).join('<span class="dot">·</span>');
+  const needs = state.summary.needsYou.entries;
+  setHTML($("nowbar"), `<div class="nb-rows">
+      <div class="nb-row"><span class="nb-k">Now</span><span class="nb-v">${nowHtml}</span></div>
+      <div class="nb-row"><span class="nb-k">Next</span><span class="nb-v">${esc(N.next ?? "—")}</span></div>
+    </div>
+    <div class="nb-att${needs.length ? " on" : ""}"><span class="nb-k">Needs you${needs.length ? ` (${needs.length})` : ""}</span>
+      ${needs.length ? `<ul>${needs.map(needLi).join("")}</ul>` : '<span class="muted small">Nothing. The factory is running on its own.</span>'}</div>`);
+}
+
+// ------------------------------------------------------------ stations
+function renderFlow() {
+  const html = state.stations.map((s, i) => {
+    const [text, tone, live] = STATION[s.status] ?? STATION.idle;
+    const routes = s.routes ? `<div class="st-routes">${routeTag("autofix")} ${s.routes.autofix} ${routeTag("copilot")} ${s.routes.copilot}</div>` : "";
+    const andon = s.andons?.length
+      ? `<div class="st-andon on" title="${esc(s.andons.map((a) => a.text).join("\n"))}">${esc(s.andons[0].text)}${s.andons.length > 1 ? ` (+${s.andons.length - 1})` : ""}</div>`
+      : `<div class="st-andon off">No stops</div>`;
+    return `${i ? '<div class="arrow" aria-hidden="true">→</div>' : ""}<div class="station t-${tone}${s.routes ? " wide" : ""}" data-open="station:${s.id}" tabindex="0" role="button" aria-label="${esc(`${s.name}: ${text}, ${s.statusText}`)}">
+      <div class="st-head"><span class="st-name">${esc(s.name)}</span><span class="st-wip"><b>${s.wip}</b></span></div>
+      <div>${badge(text, tone, live)}</div>
+      <div class="st-text" title="${esc(s.statusText)}">${esc(s.statusText)}</div>
+      <div class="st-detail" title="${esc(s.detail)}">${esc(s.detail)}</div>
+      ${routes}${andon}
+    </div>`;
+  }).join("");
+  setHTML($("flow"), html);
+}
+
+// ------------------------------------------------------------ lanes: one row per fixer run, on one shared clock
+function renderLanes() {
+  const L = state.lanes;
+  setHTML($("lanes-ps"), panelStatus(L.panel));
+  if (!L.lanes.length) {
+    setHTML($("lanes-sub"), "");
+    setHTML($("lanes"), stateMsg(L.panel, state.cycle.id ? "No fix runs yet. Intake dispatches one fix run per issue." : "No cycle yet. Once intake runs, each fix appears here on a shared clock.", "Workflow runs could not be loaded."));
+    return;
+  }
+  const now = nowMs();
+  const start = Date.parse(L.axis.start);
+  const live = L.lanes.some((l) => l.status !== "completed");
+  const end = Math.max(live ? now : Date.parse(L.axis.end), start + 60000);
+  const span = end - start;
+  const pct = (t) => Math.max(0, Math.min(100, ((t - start) / span) * 100));
+  const stepMin = [1, 2, 5, 10, 15, 30, 60, 120].find((m) => span / (m * 60000) <= 6) ?? 240;
+  const ticks = [];
+  for (let t = Math.ceil(start / (stepMin * 60000)) * stepMin * 60000; t <= end; t += stepMin * 60000) ticks.push(`<span class="tick" style="left:${pct(t)}%">${hm(new Date(t).toISOString())}</span>`);
+  const tick = `${(stepMin * 60000 / span) * 100}%`;
+  setHTML($("lanes-sub"), `${plural(L.lanes.length, "run")} · peak ${state.signals.peak.peak} at once`);
+  const items = new Map(state.items.items.map((i) => [i.number, i]));
+  const rows = L.lanes.map((l) => {
+    const item = items.get(l.issue);
+    const segs = l.segments.map((s) => {
+      const a = Date.parse(s.start), b = s.end ? Date.parse(s.end) : now;
+      const failed = s.conclusion && !["success", "skipped"].includes(s.conclusion);
+      const tone = JOB_TONE[s.label] ?? (l.route === "copilot" ? "purple" : "blue");
+      const label = s.kind === "wait" ? "" : JOB_LABEL[s.label] ?? s.label;
+      return `<span class="seg ${s.kind === "wait" ? "wait" : `t-${tone}`}${failed ? " failed" : ""}${s.end ? "" : " running"}" style="left:${pct(a)}%;width:${Math.max(0.4, pct(b) - pct(a))}%" title="${esc(`${s.label}: ${clock(s.start)} → ${s.end ? clock(s.end) : "running"} (${dur(b - a)})`)}">${esc(label)}</span>`;
+    }).join("");
+    const alert = item?.alerts?.[0];
+    return `<div class="lane" data-open="run:${l.runId}" tabindex="0" role="button" aria-label="${esc(`${l.label} for issue ${l.issue}: ${l.statusText}`)}">
+      <div class="lane-label">
+        <div class="lane-top">${routeTag(l.route)} <b>${l.issue ? `#${l.issue}` : ""}</b> <span class="ellipsis small">${esc(l.label)}</span></div>
+        <div class="lane-sub" title="${esc(item?.title ?? "")}">${alert ? `${sevTag(alert.severity)} ` : ""}${esc(item?.title ?? l.label)}</div>
+      </div>
+      <div class="track" style="--tick:${tick}">${segs}</div>
+      <div class="lane-status">${runBadge(l)}<span class="xs muted ellipsis" style="max-width:100%" title="${esc(l.statusText)}">${l.status === "completed" ? `${hm(l.createdAt)} · ${dur(Date.parse(l.endedAt) - Date.parse(l.createdAt))}` : esc(l.statusText)}</span></div>
+    </div>`;
+  }).join("");
+  setHTML($("lanes"), `<div class="lanes"><div class="axis"><span></span><div class="ticks">${ticks.join("")}</div><span></span></div>${rows}</div>
+    <div class="legend"><span><i class="t-blue"></i>Autofix fix run</span><span><i class="t-purple"></i>Copilot cloud agent</span><span><i class="t-gray" style="border-style:dashed"></i>Waiting for runner</span><span><i class="t-red"></i>Failed</span></div>`);
+}
+
+// ------------------------------------------------------------ work items
+function renderItems() {
+  const I = state.items;
+  setHTML($("items-ps"), panelStatus(I.panel));
+  const list = I.items;
+  if (!list.length) {
+    setHTML($("items-sub"), "");
+    setHTML($("items"), stateMsg(I.panel, state.cycle.id ? "Intake filed no issues this cycle." : "No work items yet. Intake files one issue per alert it picks.", "Issues, PRs or runs could not be loaded."));
+    return;
+  }
+  const routes = { autofix: list.filter((i) => i.route === "autofix").length, copilot: list.filter((i) => i.route === "copilot").length };
+  setHTML($("items-sub"), `${plural(list.length, "issue")} · ${routes.autofix} Autofix · ${routes.copilot} Copilot`);
+  const rows = list.map((i) => {
+    const alerts = i.alerts.map((a) => `<span class="nowrap">${sevTag(a.severity)} ${ext(a.url, esc(alertRef(a)))}</span>`).join("") || '<span class="muted">—</span>';
+    const fixer = i.fixer ? `<div class="cell"><span class="nowrap">${i.fixer.runId ? open(`run:${i.fixer.runId}`, esc(i.fixer.name)) : esc(i.fixer.name)}</span><span class="xs muted">${esc(i.fixer.text)}</span></div>` : '<span class="muted">Not dispatched</span>';
+    const pr = i.pr ? `<div class="cell"><span class="nowrap">${open(`pr:${i.pr.number}`, `#${i.pr.number}`)}${i.pr.draft ? ` ${badge("Draft", "gray")}` : ""}</span><span class="xs muted num">+${i.pr.additions} −${i.pr.deletions}</span></div>` : '<span class="muted">—</span>';
+    const gate = i.pr ? `<div class="cell">${gateBadges(i.pr)}</div>` : '<span class="muted">—</span>';
+    const alertState = i.alerts.length ? `<div class="cell">${i.alerts.map(alertBadge).join("")}${i.fixedAt ? `<span class="xs muted num">${hm(i.fixedAt)}</span>` : ""}</div>` : '<span class="muted">—</span>';
+    return `<tr class="click" data-open="item:${i.number}" tabindex="0">
+      <td><div class="cell"><span class="nowrap"><b>${ext(i.url, `#${i.number}`)}</b> ${routeTag(i.route)}</span><span class="ititle clamp2" title="${esc(i.title)}">${esc(i.title)}</span></div></td>
+      <td>${alerts}</td>
+      <td>${fixer}</td>
+      <td>${pr}</td>
+      <td>${gate}</td>
+      <td><div class="cell">${stageBadge(i)}${i.blockedReason ? `<span class="xs" style="color:var(--red)" title="${esc(i.blockedReason)}">${esc(i.blockedReason.length > 60 ? `${i.blockedReason.slice(0, 58)}…` : i.blockedReason)}</span>` : ""}</div></td>
+      <td>${alertState}</td>
+      <td class="r num nowrap">${dur(i.leadTimeMs ?? i.elapsedMs)}</td>
+    </tr>`;
+  }).join("");
+  setHTML($("items"), `<div style="overflow-x:auto"><table class="items"><thead><tr><th>Issue</th><th>Alert</th><th>Fixer</th><th>PR</th><th>Gate</th><th>Stage</th><th>Alert state</th><th class="r">Elapsed</th></tr></thead><tbody>${rows}</tbody></table></div>`);
+}
+function gateBadges(pr) {
+  if (pr.state === "MERGED") return badge("Merged", "green");
+  if (pr.state === "CLOSED") return badge("Closed", "gray");
+  if (pr.gate.state === "approval") return badge("Awaiting approval", "amber");
+  if (pr.draft) return badge("Draft", "purple");
+  return `${checkBadge(pr.ci.state, "CI")}${checkBadge(pr.size.state, "Size")}`;
+}
+
+// ------------------------------------------------------------ history
+function renderHistory() {
+  const H = state.cycle.history;
+  if (!H.length) { setHTML($("history"), `<div class="state-msg">No earlier cycles. Each intake run starts a new cycle.</div>`); return; }
+  const rows = H.map((h) => `<tr><td><b>${esc(h.id)}</b> <span class="xs muted">${esc(dateTime(h.start))} → ${esc(dateTime(h.end))}</span></td>
+    <td class="r num">${h.issues}</td><td class="r num">${h.prs}</td><td class="r num">${h.merged}</td><td>${h.intakeUrl ? ext(h.intakeUrl, "intake run") : ""}</td></tr>`).join("");
+  setHTML($("history"), `<table><thead><tr><th>Cycle</th><th class="r">Issues</th><th class="r">PRs</th><th class="r">Merged</th><th></th></tr></thead><tbody>${rows}</tbody></table>`);
+}
+
+// ------------------------------------------------------------ alerts
+function renderAlerts() {
+  const A = state.alerts;
+  setHTML($("alerts-ps"), panelStatus(A.panel));
+  const src = (name, o, url) => {
+    if (o.status !== "ok") return `<div class="src-row"><span class="name">${esc(name)}</span><span class="muted small">${o.status === "off" ? "Not enabled on this repository" : "Could not be read"}</span><span></span></div>`;
+    const bar = SEV_ORDER.filter((s) => o.bySeverity[s]).map((s) => `<span class="t-${SEV_TONE[s]}" style="width:${(o.bySeverity[s] / Math.max(1, o.total)) * 100}%" title="${o.bySeverity[s]} ${s}"></span>`).join("");
+    return `<div class="src-row"><span class="name">${ext(url, esc(name))}</span><div class="sevbar">${bar}</div><span class="total">${o.total}</span></div>
+      <div class="sevkey" style="padding-left:106px">${SEV_ORDER.filter((s) => o.bySeverity[s]).map((s) => `<span><i class="t-${SEV_TONE[s]}"></i>${o.bySeverity[s]} ${s}</span>`).join("")}</div>`;
+  };
+  const base = `https://github.com/${state.repo}/security`;
+  const C = A.cycle;
+  const list = C.list.map((a) => `<li><span>${sevTag(a.severity)}</span>
+      <span class="rule" title="${esc(`${alertRef(a)} · ${a.rule ?? ""}`)}">${ext(a.url, esc(alertRef(a)))} <span class="mono xs">${esc(a.rule ?? "")}</span> <span class="muted xs">${a.issue ? open(`item:${a.issue}`, `#${a.issue}`) : ""}</span></span>
+      <span>${alertBadge(a)}</span></li>`).join("");
+  setHTML($("alerts"), `<div class="xs muted" style="margin-bottom:4px">Open now, by severity</div>
+    ${src("CodeQL", A.open.codeScanning, `${base}/code-scanning`)}${src("Dependabot", A.open.dependabot, `${base}/dependabot`)}
+    <div class="rollup"><div><div class="v">${C.total}</div><div class="k">in this cycle</div></div><div><div class="v" style="color:${C.fixed ? "var(--green)" : "inherit"}">${C.fixed}</div><div class="k">fixed</div></div><div><div class="v">${C.open}</div><div class="k">still open</div></div></div>
+    ${C.list.length ? `<ul class="alist">${list}</ul>` : `<div class="state-msg">${state.cycle.id ? "Intake picked no alerts this cycle." : "No cycle yet. Intake picks the top alerts and files one issue each."}</div>`}`);
+}
+
+// ------------------------------------------------------------ usage
+function renderUsage() {
+  const U = state.usage, t = U.total;
+  setHTML($("usage-ps"), panelStatus(U.collector.status === "ok" ? { status: "ok", at: U.collector.at } : { status: U.collector.status === "idle" ? "empty" : U.collector.status, notes: [U.collector.error].filter(Boolean) }));
+  if (!t.runs) { setHTML($("usage"), `<div class="state-msg">No intake run this cycle, so no AI credits yet.</div>`); return; }
+  const intake = state.cycle.intakeRunId;
+  setHTML($("usage"), `<div class="big">${t.measured ? `${aic(t.aic)} <span class="small muted">AIC</span>` : "—"}</div>
+    <div class="small muted">${compact(t.tokens)} tokens · ${t.measured} of ${plural(t.runs, "run")} measured${t.models.length ? ` · <span class="mono">${esc(t.models.join(", "))}</span>` : ""}</div>
+    <div class="xs muted" style="margin-top:6px">From <span class="mono">gh aw logs</span> for the intake${intake ? ` (${open(`run:${intake}`, `run ${intake}`)})` : ""}. Copilot Autofix and the Copilot cloud agent are billed through Copilot, not gh-aw.</div>`);
+}
+
+// ------------------------------------------------------------ drawer
+function openDrawer(target, trigger) {
+  drawer = target;
+  drawerTrigger = trigger ?? document.activeElement;
+  history.replaceState(null, "", `#${target}`);
+  $("drawer").classList.add("open");
+  $("scrim").classList.add("open");
+  drawerRun = null;
+  renderDrawer();
+  $("drawer-title").focus();
+  if (target.startsWith("run:")) loadRun(target.slice(4));
+}
+function closeDrawer() {
+  drawer = null; drawerRun = null;
+  clearTimeout(drawerTimer);
+  history.replaceState(null, "", location.pathname + location.search);
+  $("drawer").classList.remove("open");
+  $("scrim").classList.remove("open");
+  drawerTrigger?.focus?.();
+}
+async function loadRun(id) {
+  clearTimeout(drawerTimer);
+  try {
+    const res = await fetch(`api/run/${encodeURIComponent(id)}`, { cache: "no-store" });
+    const body = await res.json();
+    if (drawer !== `run:${id}`) return;
+    drawerRun = res.ok ? body : { error: body.error ?? `HTTP ${res.status}` };
+  } catch (err) {
+    if (drawer !== `run:${id}`) return;
+    drawerRun = { error: err.message };
+  }
+  renderDrawer();
+  const r = drawerRun;
+  if (r && !r.error && !state.fixture && (r.status !== "completed" || r.usage?.state === "pending")) {
+    drawerTimer = setTimeout(() => drawer === `run:${id}` && loadRun(id), DRAWER_POLL_MS);
+  }
+}
+const sec = (title, body, src) => `<div class="dsec"><h3>${esc(title)}${src ? `<span class="src">${src}</span>` : ""}</h3>${body}</div>`;
+const kv = (pairs) => `<dl class="kv">${pairs.filter(Boolean).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join("")}</dl>`;
+
+function usageSection(u) {
+  if (!u) return "";
+  if (u.state !== "measured" && u.state !== "partial") return sec("Model, tokens and AI credits", `<div class="muted small">${esc(u.note ?? (u.state === "running" ? "Reported after the run completes." : "Not collected yet."))}</div>`, "gh aw logs");
+  const t = u.tokens ?? {};
+  const total = (t.input ?? 0) + (t.output ?? 0) + (t.cacheRead ?? 0) + (t.cacheWrite ?? 0);
+  return sec("Model, tokens and AI credits", kv([
+    ["Model", `<span class="mono">${esc(u.model ?? "—")}</span>`],
+    ["AI credits", `<b class="num">${aic(u.aic)} AIC</b>`],
+    ["Tokens", `<span class="num">${compact(total)}</span> <span class="muted">= input ${compact(t.input)} + output ${compact(t.output)} + cache ${compact((t.cacheRead ?? 0) + (t.cacheWrite ?? 0))}</span>`],
+    t.requests != null ? ["Model requests", `<span class="num">${t.requests}</span>`] : null,
+  ]), "gh aw logs");
+}
+function safeOutputsSection(list) {
+  if (!list) return "";
+  const NAME = { create_issue: "Create issue", add_labels: "Add labels", add_comment: "Add comment", dispatch_workflow: "Dispatch fix", noop: "No-op" };
+  const rows = list.map((s) => `<tr><td>${esc(NAME[s.type] ?? s.type)}</td><td>${s.url ? ext(s.url, s.number ? `#${s.number}` : "link") : s.runId ? open(`run:${s.runId}`, `run ${s.runId}`) : ""}</td><td>${badge(s.status ?? "unknown", s.status === "success" ? "green" : "gray")}</td></tr>`).join("");
+  return sec("Safe outputs applied", list.length ? `<table><tbody>${rows}</tbody></table>` : `<div class="muted small">None.</div>`, "gh aw logs");
+}
+function timelineSection(r) {
+  if (!r.jobs?.length) return sec("Step timeline", `<div class="muted small">${r.jobsState === "unavailable" ? "Step status unavailable." : "No jobs reported yet."}</div>`, "Actions jobs API");
+  const jobs = r.jobs.map((j) => {
+    const isOpen = j.status === "in_progress" || j.conclusion === "failure" || r.jobs.length === 1;
+    const steps = (j.steps ?? []).map((s) => `<li><span>${runBadge({ status: s.status, conclusion: s.conclusion }).replace("Succeeded", "Done")}</span><span class="ellipsis" title="${esc(s.name)}">${esc(s.name)}</span><span class="r num muted">${s.startedAt ? dur(s.durationMs) : ""}</span></li>`).join("");
+    return `<details class="job"${isOpen ? " open" : ""}><summary><b>${esc(JOB_LABEL[j.name] ?? j.name)}</b> ${runBadge({ status: j.status, conclusion: j.conclusion })} <span class="muted num" style="margin-left:auto">${j.startedAt ? `${clock(j.startedAt)} · ${dur(j.durationMs)}` : "not started"}</span></summary><ul class="steps">${steps}</ul></details>`;
+  }).join("");
+  return sec("Step timeline", jobs, "Actions jobs API");
+}
+function drawerRunHtml(id) {
+  const r = drawerRun;
+  const base = state.runs[id];
+  if (!r && !base) return `<div class="skel">Loading run ${esc(id)}…</div>`;
+  if (r?.error) return `<div class="state-msg"><b>Run details unavailable.</b> ${esc(r.error)}</div>`;
+  const run = r ?? base;
+  $("drawer-title").textContent = `${KIND_NAME[run.kind] ?? run.workflow} run ${run.id}`;
+  const andon = run.andon ? `<div class="dsec"><div class="andon"><b>Stopped${run.andon.step ? ` at ${esc(run.andon.step)}` : ""}.</b> ${esc(run.andon.text)}</div></div>` : "";
+  const what = { intake: "gh-aw agent: reads open alerts, files one issue each, dispatches one fix per issue.", fix: "Deterministic workflow: reads the issue contract, then requests Copilot Autofix or assigns the Copilot cloud agent.", agent: "Copilot cloud agent session: edits code and opens a draft PR on a copilot/* branch." }[run.kind];
+  const overview = sec("Run", kv([
+    ["Status", runBadge(run)],
+    ["Workflow", esc(run.workflow)],
+    what ? ["What it does", esc(what)] : null,
+    run.issue ? ["Issue", `${open(`item:${run.issue}`, `#${run.issue}`)} <span class="muted">matched by ${esc(run.issueVia)}</span>`] : null,
+    run.outcome ? ["Outcome", esc(run.outcome.text)] : null,
+    run.dispatchedBy ? ["Dispatched by", `${open(`run:${run.dispatchedBy}`, `intake run ${run.dispatchedBy}`)}`] : null,
+    ["Created", esc(dateTime(run.createdAt))],
+    ["Waiting for runner", `<span class="num">${dur(run.waitMs)}</span>`],
+    ["Wall clock", `<span class="num">${dur(run.durationMs)}</span>${run.status !== "completed" ? " so far" : ""}`],
+    ["Links", `${ext(run.url, "Open run on GitHub")}${run.kind === "intake" ? ` · <span class="mono xs">gh aw audit ${run.id}</span>` : ""}`],
+  ]));
+  if (!r) return andon + overview + `<div class="skel">Loading jobs and steps…</div>`;
+  return andon + overview + (run.kind === "intake" ? usageSection(run.usage) + safeOutputsSection(run.safeOutputs) : "") + timelineSection(run);
+}
+function drawerItemHtml(n) {
+  const i = state.items.items.find((x) => String(x.number) === String(n));
+  if (!i) return `<div class="state-msg">Issue #${esc(n)} is not in the current cycle.</div>`;
+  $("drawer-title").textContent = `#${i.number} ${i.title}`;
+  const andon = i.blockedReason ? `<div class="dsec"><div class="andon"><b>Blocked.</b> ${esc(i.blockedReason)}</div></div>` : "";
+  const chain = [
+    ["teal", `Alert${i.alerts.length === 1 ? "" : "s"} ${i.alerts.map((a) => `${ext(a.url, esc(alertRef(a)))} ${sevTag(a.severity)} <span class="mono xs">${esc(a.rule ?? "")}</span>`).join(", ") || esc(i.finding ?? "—")}`],
+    ["gray", `Issue ${ext(i.url, `#${i.number}`)} filed ${esc(dateTime(i.createdAt))} ${routeTag(i.route)}`],
+    i.fixRun && ["blue", `Fix run ${open(`run:${i.fixRun.id}`, String(i.fixRun.id))} ${runBadge(i.fixRun)} <span class="muted num">${dur(i.fixRun.durationMs)}</span>`],
+    i.agentRun && ["purple", `Copilot cloud agent ${open(`run:${i.agentRun.id}`, String(i.agentRun.id))} ${runBadge(i.agentRun)} <span class="muted num">${dur(i.agentRun.durationMs)}</span>`],
+    i.pr && ["purple", `PR ${open(`pr:${i.pr.number}`, `#${i.pr.number}`)} opened ${esc(dateTime(i.pr.createdAt))} ${gateBadges(i.pr)}`],
+    i.mergedAt && ["green", `Merged ${esc(dateTime(i.mergedAt))}`],
+    i.fixedAt && ["green", `Alert fixed ${esc(dateTime(i.fixedAt))}`],
+  ].filter(Boolean).map(([tone, html]) => `<li class="t-${tone}"><div>${html}</div></li>`).join("");
+  return andon + sec("Status", kv([
+    ["Stage", stageBadge(i)],
+    ["Route", `${routeTag(i.route)} <span class="muted">${esc(i.fixer?.name ?? "")}</span>`],
+    ["Fixer", esc(i.fixer?.text ?? "Not dispatched")],
+    ["Elapsed", `<span class="num">${dur(i.elapsedMs)}</span>${i.leadTimeMs != null ? ` · alert fixed after <span class="num">${dur(i.leadTimeMs)}</span>` : ""}`],
+    ["Marker", esc(i.marker ?? "—")],
+  ])) + sec("Lineage", `<ul class="vchain">${chain}</ul>`);
+}
+function drawerPrHtml(n) {
+  const i = state.items.items.find((x) => String(x.pr?.number) === String(n));
+  if (!i) return `<div class="state-msg">PR #${esc(n)} is not linked to an issue in this cycle.</div>`;
+  const p = i.pr;
+  $("drawer-title").textContent = `PR #${p.number} ${p.title}`;
+  const checks = [...p.ci.checks, ...p.size.checks].map((c) => `<tr><td>${esc(c.name)}</td><td class="muted">${esc(c.workflow ?? "")}</td><td>${c.url ? ext(c.url, checkBadge(c.state, "")) : checkBadge(c.state, "")}</td></tr>`).join("");
+  const approvals = p.gate.approvalRuns.map((r) => `<li>${ext(r.url, `Approve ${esc(r.workflow ?? "workflow")} run ${r.id}`)}</li>`).join("");
+  return sec("Pull request", kv([
+    ["State", `${gateBadges(p)} ${ext(p.url, "Open on GitHub")}`],
+    ["Route", `${routeTag(p.route)}${p.route === "copilot" && p.assignees?.length ? ` · assigned ${esc(p.assignees.join(", "))}` : ""} · opened by ${esc(p.author ?? "—")}`],
+    p.copilot ? ["Agent", p.copilot.working
+      ? `${badge("Working", "blue")} since ${esc(clock(p.copilot.startedAt))}`
+      : `${badge("Finished", "green")} ${esc(clock(p.copilot.finishedAt))}${p.copilot.sessions > 1 ? ` · ${p.copilot.sessions} sessions` : ""}`] : null,
+    ["Branch", `<span class="mono">${esc(p.head)}</span>`],
+    ["Issue", open(`item:${i.number}`, `#${i.number}`)],
+    ["Size", `<span class="num">+${p.additions} −${p.deletions} = ${p.changed}</span> of ${p.budget} lines${p.overBudget ? ` ${badge("Over budget", "amber")}` : ""}`],
+    ["Auto-merge", p.autoMerge ? "Enabled (squash)" : "Off"],
+    p.mergedAt ? ["Merged", esc(dateTime(p.mergedAt))] : null,
+  ])) + (approvals ? sec("Needs you: approve workflow runs", `<div class="small muted" style="margin-bottom:4px">GitHub holds Actions runs on Copilot PRs until a person approves them.</div><ul>${approvals}</ul>`) : "")
+    + (p.draft && p.gate.state !== "approval" ? sec("Needs you", `<div class="small">The Copilot cloud agent opens a draft. ${ext(p.url, "Mark it ready for review")} so the gate and auto-merge can run.</div>`) : "")
+    + sec("Checks", checks ? `<table><tbody>${checks}</tbody></table>` : `<div class="muted small">No checks yet.</div>`, "PR status checks");
+}
+function drawerStationHtml(id) {
+  const s = state.stations.find((x) => x.id === id);
+  if (!s) return "";
+  $("drawer-title").textContent = `${s.name} station`;
+  const [text, tone, live] = STATION[s.status] ?? STATION.idle;
+  const stageOf = { fix: ["queued", "fixing", "blocked"], gate: ["approval", "draft", "gate", "gate-failed"], merged: ["merged", "fixed"], fixed: ["merged", "fixed"] }[id];
+  const items = stageOf ? state.items.items.filter((i) => stageOf.includes(i.stage)) : [];
+  const rows = items.map((i) => `<tr class="click" data-open="item:${i.number}"><td><b>#${i.number}</b> ${routeTag(i.route)}</td><td class="ellipsis" style="max-width:220px">${esc(i.title)}</td><td>${stageBadge(i)}</td></tr>`).join("");
+  const andons = s.andons?.length ? sec("Stops", s.andons.map((a) => `<div class="andon" style="margin-bottom:6px">${ext(a.url, esc(a.text))}</div>`).join("")) : "";
+  const run = s.runId ? ["Latest run", open(`run:${s.runId}`, `run ${s.runId}`)] : null;
+  return sec("Station", kv([["Status", badge(text, tone, live)], ["Now", esc(s.statusText)], ["How", esc(s.detail)], run])) + andons
+    + (rows ? sec("Work items here", `<table><tbody>${rows}</tbody></table>`) : "");
+}
+function renderDrawer() {
+  if (!drawer || !state) return;
+  const [type, ...rest] = drawer.split(":");
+  const id = rest.join(":");
+  const html = type === "run" ? drawerRunHtml(Number(id)) : type === "item" ? drawerItemHtml(id) : type === "pr" ? drawerPrHtml(id) : type === "station" ? drawerStationHtml(id) : "";
+  const body = $("drawer-body");
+  const scroll = body.scrollTop;
+  setHTML(body, html);
+  body.scrollTop = scroll;
+}
+
+// ------------------------------------------------------------ refresh loop
+function render() {
+  if (!state) { renderNotice(); return; }
+  renderHeader(); renderSummary(); renderPolicy(); renderNotice(); renderNowbar(); renderFlow(); renderLanes(); renderItems();
+  renderHistory(); renderAlerts(); renderUsage(); renderDrawer();
+}
+async function refresh(force) {
+  clearTimeout(refreshTimer);
+  const btn = $("refresh");
+  btn.disabled = true; btn.textContent = "Refreshing…";
+  try {
+    const res = await fetch(`api/state${force ? "?force=1" : ""}`, { cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
+    state = await res.json(); lastOk = Date.now(); lastError = null;
+  } catch (err) {
+    lastError = err.message;
+    if (!state) setHTML($("overall"), badge("Data unavailable", "amber"));
+  } finally {
+    btn.disabled = false; btn.textContent = "Refresh";
+    render();
+    if (state) document.body.dataset.loaded = "true";
+    if (drawer?.startsWith("run:") && force) loadRun(drawer.slice(4));
+    const fast = !state || state.overall === "working" || state.usage.collector.status === "collecting";
+    if (!state?.fixture) refreshTimer = setTimeout(() => refresh(false), fast ? FAST_REFRESH_MS : SLOW_REFRESH_MS);
+  }
+}
+
+document.addEventListener("click", (e) => {
+  if (e.target.closest("a[href]:not([href='#'])")) return;
+  const el = e.target.closest("[data-open]");
+  if (el) { e.preventDefault(); openDrawer(el.dataset.open, el); }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && drawer) { closeDrawer(); return; }
+  const el = e.target.closest?.("[data-open]");
+  if (el && (e.key === "Enter" || e.key === " ") && el.tagName !== "A") { e.preventDefault(); openDrawer(el.dataset.open, el); }
+});
+$("drawer-close").addEventListener("click", closeDrawer);
+// The signals block pins directly under the header, whatever height the header has.
+new ResizeObserver(([entry]) => document.documentElement.style.setProperty("--head-h", `${entry.target.offsetHeight}px`)).observe(document.querySelector("header"));
+$("scrim").addEventListener("click", closeDrawer);
+$("refresh").addEventListener("click", () => refresh(true));
+// Running bars grow with the clock between refreshes; fixtures are a frozen moment.
+setInterval(() => { if (state && !state.fixture) { renderHeader(); renderLanes(); } }, TICK_MS);
+window.addEventListener("hashchange", () => {
+  const target = decodeURIComponent(location.hash.slice(1));
+  if (target && target !== drawer) openDrawer(target);
+  else if (!target && drawer) closeDrawer();
+});
+refresh(false).then(() => { if (location.hash.length > 1) openDrawer(decodeURIComponent(location.hash.slice(1))); });
+</script>
+</body>
+</html>
