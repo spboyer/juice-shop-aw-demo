@@ -1,5 +1,12 @@
 # ![Juice Shop Logo](https://raw.githubusercontent.com/juice-shop/juice-shop/master/frontend/src/assets/public/images/JuiceShop_Logo_100px.png) OWASP Juice Shop
 
+## Security factory
+
+This copy of Juice Shop runs a small security factory. An agentic workflow
+picks open code scanning and Dependabot alerts, and Copilot Autofix and the
+Copilot cloud agent open the fix PRs. See
+[sec-factory/README.md](sec-factory/README.md) for the flow and setup.
+
 [![OWASP Flagship](https://img.shields.io/badge/owasp-flagship%20project-48A646.svg)](https://owasp.org/projects/#sec-flagships)
 [![GitHub release](https://img.shields.io/github/release/juice-shop/juice-shop.svg)](https://github.com/juice-shop/juice-shop/releases/latest)
 [![Twitter Follow](https://img.shields.io/twitter/follow/owasp_juiceshop.svg?style=social&label=Follow)](https://twitter.com/owasp_juiceshop)

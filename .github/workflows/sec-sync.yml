@@ -1,0 +1,78 @@
+name: "Security Factory: Sync"
+run-name: "Security Sync (${{ github.event_name == 'pull_request' && format('PR #{0} {1}', github.event.pull_request.number, github.event.action) || 'manual' }})"
+
+# Moves factory issues forward when their PR changes. It reads PR metadata only:
+# it never checks out PR code and doesn't use pull_request_target.
+on:
+  pull_request:
+    types: [ready_for_review, closed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  actions: write
+  pull-requests: read
+
+concurrency:
+  group: sec-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync issues
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      # Only enabling auto-merge needs FACTORY_TOKEN: a merge by GITHUB_TOKEN wouldn't run follow-up workflows.
+      FACTORY_TOKEN: ${{ secrets.FACTORY_TOKEN }}
+      EVENT: ${{ github.event_name }}
+    steps:
+      - name: Reconcile open factory issues
+        run: |
+          set -euo pipefail
+          auto=$(gh api "repos/$GH_REPO/contents/.github/aw-factory.json" -H "Accept: application/vnd.github.raw" | jq -r '.autoMerge // false' || echo false)
+
+          gh issue list --label aw-demo --state open -L 100 --json number --jq '.[].number' > "$RUNNER_TEMP/issues.txt"
+          while read -r issue; do
+            gh issue view "$issue" --json body,labels > "$RUNNER_TEMP/issue.json"
+            labels=$(jq -c '[.labels[].name]' "$RUNNER_TEMP/issue.json")
+            body=$(jq -r '.body // ""' "$RUNNER_TEMP/issue.json")
+            pr=$(grep -oP '^PR: #\K[0-9]+' <<< "$body" | head -n1 || true)
+            route=$(grep -oP '^Route:\s*\K\S+' <<< "$body" | head -n1 || true)
+
+            if [ -z "$pr" ]; then
+              # No PR yet. Retry the fix: on a manual run for any queued issue, and on PR
+              # events for Copilot issues, whose PR can appear after Fix stopped waiting.
+              if jq -e 'index("aw:queued")' <<< "$labels" > /dev/null \
+                 && { [ "$EVENT" = "workflow_dispatch" ] || [ "$route" = "copilot" ]; }; then
+                cycle=$(grep -oP '<!-- aw-factory \K\{.*\}(?= -->)' <<< "$body" | tail -n1 | jq -r '.cycle // empty' || true)
+                gh workflow run sec-fix.yml -f issue_number="$issue" -f cycle="$cycle"
+                echo "#$issue: no PR yet, started Security Fix #$issue"
+              fi
+              continue
+            fi
+
+            read -r state draft < <(gh pr view "$pr" --json state,isDraft --jq '"\(.state) \(.isDraft)"')
+            case "$state" in
+              MERGED)
+                gh issue close "$issue" --reason completed --comment "Fixed by #$pr." || true
+                echo "#$issue: PR #$pr merged, issue closed" ;;
+              CLOSED)
+                if ! jq -e 'index("aw:blocked")' <<< "$labels" > /dev/null; then
+                  gh issue edit "$issue" --add-label "aw:blocked" --remove-label "aw:pr-opened"
+                  gh issue comment "$issue" --body "Blocked: PR #$pr was closed without merging. Reopen it, or remove the \`PR:\` line and run **Security Factory: Sync** to try again."
+                fi
+                echo "#$issue: PR #$pr closed without merge, issue blocked" ;;
+              OPEN)
+                if [ "$draft" = "false" ] && [ "$route" = "copilot" ] && [ "$auto" = "true" ]; then
+                  GH_TOKEN="$FACTORY_TOKEN" gh pr merge "$pr" --auto --squash \
+                    || echo "::warning::Couldn't enable auto-merge on #$pr. Is the factory-gate ruleset set up?"
+                  echo "#$issue: PR #$pr is ready, auto-merge requested"
+                else
+                  echo "#$issue: PR #$pr is open (draft=$draft)"
+                fi ;;
+            esac
+          done < "$RUNNER_TEMP/issues.txt"

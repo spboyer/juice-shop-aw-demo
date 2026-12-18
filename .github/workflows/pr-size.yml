@@ -1,0 +1,47 @@
+name: PR size
+
+# Fails a factory PR that changes more lines (additions + deletions) than
+# lineBudget in .github/aw-factory.json on the base branch. package-lock.json
+# isn't counted: a one-line dependency bump can rewrite hundreds of lockfile lines.
+# Runs only on factory PRs, identified by branch (secfix/* or copilot/*), not by
+# author: a Copilot PR started from an alert is authored by the assigning user.
+# For other PRs the job is skipped, which GitHub reports as a
+# neutral, non-failing check. It reads PR metadata only and never checks out code.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  size:
+    name: PR size
+    if: startsWith(github.head_ref, 'secfix/') || startsWith(github.head_ref, 'copilot/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+      BASE: ${{ github.event.pull_request.base.ref }}
+    steps:
+      - name: Check changed lines against the budget
+        run: |
+          set -euo pipefail
+          budget=$(gh api "repos/$GH_REPO/contents/.github/aw-factory.json?ref=$BASE" -H "Accept: application/vnd.github.raw" \
+            | jq -r '.lineBudget // 400' || echo 400)
+          gh api --paginate "repos/$GH_REPO/pulls/$PR/files?per_page=100" --jq '.[]' \
+            | jq -s '[.[] | select(.filename | split("/") | last != "package-lock.json")]
+                     | {additions: (map(.additions) | add // 0), deletions: (map(.deletions) | add // 0)}' > "$RUNNER_TEMP/size.json"
+          additions=$(jq .additions "$RUNNER_TEMP/size.json")
+          deletions=$(jq .deletions "$RUNNER_TEMP/size.json")
+          changed=$((additions + deletions))
+          echo "### PR size: ${changed} of ${budget} changed lines (+${additions} -${deletions}, package-lock.json not counted)" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$changed" -gt "$budget" ]; then
+            echo "::error title=PR over size budget::${changed} changed lines exceeds the ${budget}-line budget. Make the fix smaller or split it."
+            exit 1
+          fi
+          echo "PR size OK: ${changed} of ${budget} changed lines."
