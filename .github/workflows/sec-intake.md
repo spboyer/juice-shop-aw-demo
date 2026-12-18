@@ -35,8 +35,9 @@ steps:
       mkdir -p "$dir"
       cfg=.github/aw-factory.json
 
-      gh issue list -R "$GITHUB_REPOSITORY" --label aw-demo --state all -L 500 --json number,state,body \
-        | jq '[.[] | {number, state, findings: [(.body // "") | gsub("\\(at\\)"; "@") | scan("(?m)^Finding:[ \\t]*(\\S+)")[0]]}
+      gh issue list -R "$GITHUB_REPOSITORY" --label aw-demo --state all -L 500 --json number,state,body,labels \
+        | jq '[.[] | {number, state, blocked: any(.labels[]; .name == "aw:blocked"),
+                      findings: [(.body // "") | gsub("\\(at\\)"; "@") | scan("(?m)^Finding:[ \\t]*(\\S+)")[0]]}
               | select(.findings | length > 0)]' > /tmp/gh-aw/existing-findings.json
 
       gh api --paginate "repos/$GITHUB_REPOSITORY/code-scanning/alerts?ref=refs/heads/main&tool_name=CodeQL&per_page=100" --jq '.[]' \
@@ -44,7 +45,7 @@ steps:
           {"critical": 4, "high": 3, "medium": 2, "low": 1} as $rank
           | $cfg[0].intake as $in
           | [$existing[0][].findings[]] as $known
-          | [$existing[0][] | select(.state == "OPEN") | .findings[] | select(startswith("cs:")) | ltrimstr("cs:") | tonumber] as $open
+          | [$existing[0][] | select(.state == "OPEN" and (.blocked | not)) | .findings[] | select(startswith("cs:")) | ltrimstr("cs:") | tonumber] as $open
           | [.[] | select(.number | IN($open[])) | .most_recent_instance.location.path] as $busy
           | [.[] | select(.state == "open")
               | {number, rule: .rule.id, severity: .rule.security_severity_level,
@@ -56,12 +57,17 @@ steps:
               | select("cs:\(.number)" | IN($known[]) | not)]
           | sort_by(-$rank[.severity], .path, .number)' > "$dir/code-scanning.json"
 
+      # Only direct dependencies whose fix keeps the declared major version: one version
+      # bump. Transitive and major upgrades (Juice Shop pins some on purpose) need a person.
       gh api --paginate "repos/$GITHUB_REPOSITORY/dependabot/alerts?state=open&per_page=100" --jq '.[]' \
-        | jq -s --slurpfile existing /tmp/gh-aw/existing-findings.json '
+        | jq -s --slurpfile existing /tmp/gh-aw/existing-findings.json --slurpfile pkg package.json '
           {"critical": 4, "high": 3, "medium": 2, "low": 1} as $rank
-          | [$existing[0][].findings[]] as $known
-          | ([$existing[0][] | select(.state == "OPEN") | .findings[] | select(startswith("dep:"))] | length > 0) as $copilotBusy
+          | (($pkg[0].dependencies // {}) + ($pkg[0].devDependencies // {})) as $declared
+          | def major: ltrimstr("^") | ltrimstr("~") | split(".")[0];
+          [$existing[0][].findings[]] as $known
+          | ([$existing[0][] | select(.state == "OPEN" and (.blocked | not)) | .findings[] | select(startswith("dep:"))] | length > 0) as $copilotBusy
           | [.[] | select(.security_vulnerability.first_patched_version != null)
+                 | select(.dependency.relationship == "direct")
                  | select(.dependency.manifest_path == "package.json" or .dependency.manifest_path == "package-lock.json")]
           | group_by([.dependency.package.ecosystem, .dependency.package.name, .dependency.manifest_path])
           | map({
@@ -70,12 +76,14 @@ steps:
               manifest: .[0].dependency.manifest_path,
               scope: (if any(.[]; .dependency.scope == "runtime") then "runtime" else "development" end),
               relationship: .[0].dependency.relationship,
+              declared: $declared[.[0].dependency.package.name],
               severity: (map(.security_vulnerability.severity) | max_by($rank[.])),
               alerts: (map(.number) | sort),
               vulnerable_range: (map(.security_vulnerability.vulnerable_version_range) | unique | join(" | ")),
               patched: (map(.security_vulnerability.first_patched_version.identifier) | max_by(split(".") | map(tonumber? // 0))),
               summary: (map(.security_advisory.summary) | unique | join("; "))})
           | map(select(.key | IN($known[]) | not))
+          | map(select(.declared != null and (.declared | major) == (.patched | major)))
           | if $copilotBusy then [] else sort_by(-$rank[.severity], .package) end' > "$dir/dependabot.json"
 
       echo "Existing finding keys: $(jq -c '[.[].findings[]]' /tmp/gh-aw/existing-findings.json)"
@@ -173,9 +181,11 @@ A setup step already loaded, filtered, and deduplicated the alerts:
   alerts that already have an issue are removed. Each entry has `number`,
   `rule`, `severity`, `path`, `line`, `message`, and `description`.
 - `/tmp/gh-aw/alerts/dependabot.json`: open Dependabot alerts that have a fix,
-  grouped by package and root manifest. One group is one upgrade. Each group
-  has `key`, `package`, `manifest`, `scope`, `relationship`, `severity`,
-  `alerts`, `vulnerable_range`, `patched`, and `summary`.
+  grouped by package and root manifest. One group is one upgrade. Only direct
+  dependencies whose fix keeps the major version declared in `package.json`
+  are listed. Each group has `key`, `package`, `manifest`, `scope`,
+  `relationship`, `declared`, `severity`, `alerts`, `vulnerable_range`,
+  `patched`, and `summary`.
 
 Read `wip` in `.github/aw-factory.json` for your limits: `wip.autofix` code
 scanning items and `wip.copilot` Dependabot groups. Use only these files. Don't
@@ -188,8 +198,8 @@ search issues or code.
    parameterized query or an escaped value. **Never pick two alerts with the
    same `path`.** Parallel fixes in one file would conflict.
 2. Pick at most `wip.copilot` Dependabot groups, highest severity first.
-   Prefer `runtime` scope and a `direct` relationship, because that upgrade is
-   one version bump.
+   Prefer `runtime` scope. Every listed group is one version bump within the
+   declared major version.
 3. Create one issue per pick. Add no labels. Title: a short summary that
    names the problem and the place, for example `SQL injection in
    routes/login.ts (alert #78)` or `Upgrade jsonwebtoken to 9.0.0 (3 alerts)`.
