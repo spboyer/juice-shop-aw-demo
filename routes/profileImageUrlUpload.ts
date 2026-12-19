@@ -13,6 +13,38 @@ import { UserModel } from '../models/user'
 import * as utils from '../lib/utils'
 import logger from '../lib/logger'
 
+function isSafeExternalImageUrl (rawUrl: string): boolean {
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl)
+  } catch {
+    return false
+  }
+
+  if (!['http:', 'https:'].includes(parsed.protocol)) {
+    return false
+  }
+
+  const hostname = parsed.hostname.toLowerCase()
+
+  if (hostname === 'localhost' || hostname.endsWith('.localhost')) return false
+  if (hostname === '0.0.0.0' || hostname === '::1') return false
+
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(hostname)) {
+    const [a, b] = hostname.split('.').map(Number)
+    if (a === 10) return false
+    if (a === 127) return false
+    if (a === 169 && b === 254) return false
+    if (a === 172 && b >= 16 && b <= 31) return false
+    if (a === 192 && b === 168) return false
+  }
+
+  // Basic internal network hostname guard
+  if (!hostname.includes('.')) return false
+
+  return true
+}
+
 export function profileImageUrlUpload () {
   return async (req: Request, res: Response, next: NextFunction) => {
     if (req.body.imageUrl !== undefined) {
@@ -21,6 +53,9 @@ export function profileImageUrlUpload () {
       const loggedInUser = security.authenticatedUsers.get(req.cookies.token)
       if (loggedInUser) {
         try {
+          if (!isSafeExternalImageUrl(url)) {
+            throw new Error('Blocked unsafe image URL')
+          }
           const response = await fetch(url)
           if (!response.ok || !response.body) {
             throw new Error('url returned a non-OK status code or an empty body')
