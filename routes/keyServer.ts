@@ -9,12 +9,22 @@ import { type Request, type Response, type NextFunction } from 'express'
 export function serveKeyFiles () {
   return ({ params }: Request, res: Response, next: NextFunction) => {
     const file = params.file
+    const keyRoot = path.resolve('encryptionkeys')
 
-    if (!file.includes('/')) {
-      res.sendFile(path.resolve('encryptionkeys/', file))
-    } else {
+    if (typeof file !== 'string' || file.length === 0 || file.includes('/') || file.includes('\\') || file === '.' || file === '..') {
       res.status(403)
-      next(new Error('File names cannot contain forward slashes!'))
+      next(new Error('Invalid key file name!'))
+      return
     }
+
+    const resolvedFile = path.resolve(keyRoot, file)
+    const relativePath = path.relative(keyRoot, resolvedFile)
+    if (relativePath.startsWith('..') || path.isAbsolute(relativePath)) {
+      res.status(403)
+      next(new Error('Access to file outside key directory is forbidden!'))
+      return
+    }
+
+    res.sendFile(resolvedFile)
   }
 }
