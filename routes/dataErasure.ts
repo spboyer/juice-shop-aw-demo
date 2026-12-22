@@ -69,6 +69,8 @@ interface DataErasureRequestParams {
   layout?: string
   email: string
   securityAnswer: string
+  id?: unknown
+  answer?: unknown
 }
 
 router.post('/', (req: Request<Record<string, unknown>, Record<string, unknown>, DataErasureRequestParams>, res: Response, next: NextFunction): void => {
