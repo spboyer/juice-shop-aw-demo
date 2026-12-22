@@ -69,6 +69,8 @@ interface DataErasureRequestParams {
   layout?: string
   email: string
   securityAnswer: string
+  id?: unknown
+  answer?: unknown
 }
 
 router.post('/', (req: Request<Record<string, unknown>, Record<string, unknown>, DataErasureRequestParams>, res: Response, next: NextFunction): void => {
@@ -100,12 +102,18 @@ router.post('/', (req: Request<Record<string, unknown>, Record<string, unknown>,
         _logo_: utils.extractFilename(config.get('application.logo'))
       }
 
+      const safeRequestVars = {
+        id: typeof req.body.id === 'string' ? req.body.id : '',
+        answer: typeof req.body.answer === 'string' ? req.body.answer : '',
+        deletionRequested: true
+      }
+
       if (req.body.layout && utils.isChallengeEnabled(challenges.lfrChallenge)) {
         const filePath: string = path.resolve(req.body.layout).toLowerCase()
         const isForbiddenFile: boolean = (filePath.includes('ftp') || filePath.includes('ctf.key') || filePath.includes('encryptionkeys'))
         if (!isForbiddenFile) {
           res.render('dataErasureResult', {
-            ...req.body,
+            ...safeRequestVars,
             ...themeVars
           }, (error, html) => {
             if (!html || error) {
@@ -121,7 +129,7 @@ router.post('/', (req: Request<Record<string, unknown>, Record<string, unknown>,
         }
       } else {
         res.render('dataErasureResult', {
-          ...req.body,
+          ...safeRequestVars,
           ...themeVars
         })
       }
